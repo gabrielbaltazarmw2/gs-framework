@@ -1,0 +1,34 @@
+{
+  "_doc": "T4: papel das séries e comparações do analyze.py. A série é a pasta de primeiro nível em results/. Série presente no results.csv e ausente daqui é reportada e fica fora.",
+  "metrics": {
+    "psnr_rgb_avg": "RGB-PSNR",
+    "psnr_yuv_avg": "YUV-PSNR"
+  },
+  "series": {
+    "fcgs":       {"role": "tested",    "label": "FCGS"},
+    "vpcc":       {"role": "reference", "label": "V-PCC (anchor 1F-C2)", "note": "T9; nome da pasta a confirmar quando houver pontos"},
+    "gscs_hm":    {"role": "reference", "label": "GSCS (HM)", "note": "deixou de ser anchor; só para testar o pipeline"},
+    "vpcc_csv_f891c01": {"role": "reference", "label": "V-PCC publicado (VPCC-GS.csv, f891c01)", "note": "lido com --anchor-csv; só para validar o BD contra o template; não citar"},
+    "fcgs_colab": {"role": "excluded",  "reason": "série do Colab, só para o apêndice de reprodutibilidade"}
+  },
+  "excluded_series_patterns": {
+    "*_t12_mpeg15*": "registro do teste de versão da métrica (T12)"
+  },
+  "comparisons": [
+    {"name": "principal_1F-C2", "tested": "fcgs", "reference": "vpcc", "scenes": "common"},
+    {"name": "validacao_template", "tested": "fcgs", "reference": "vpcc_csv_f891c01", "scenes": "common", "allow_mixed_versions": true,
+     "note": "mesmos pontos vão ao template pelo gsc_csv2excel.py; critério |Δ| < 0,005 ponto percentual; não é resultado da tese"},
+    {"name": "teste_pipeline", "tested": "fcgs", "reference": "gscs_hm", "scenes": "common",
+     "note": "valida o pipeline; não é resultado da tese"}
+  ],
+  "excluded_scenes": {
+    "manwithfruit_tracked": "curva RD não monotônica causada pela implementação oficial do FCGS (T16)",
+    "flowerdance": "curva RD não monotônica causada pela implementação oficial do FCGS (T16)"
+  },
+  "min_points_in_range": 3,
+  "_min_points_in_range": "escolha nossa, não da CTC: abaixo disso a curva tem poucos pontos na faixa comum e o BD-rate sai com AVISO",
+  "max_points_template": 6,
+  "_max_points_template": "o Summary do WG7N1646 lê 6 linhas por sequência",
+  "crosscheck_tolerance_pct": 0.005,
+  "_crosscheck_tolerance_pct": "N1646: crosscheck aprovado com diferença < 0,005% de BD-rate (0,00% no Summary)"
+}

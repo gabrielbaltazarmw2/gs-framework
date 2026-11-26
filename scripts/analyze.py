@@ -1,0 +1,412 @@
+#!/usr/bin/env python3
+"""T4: curvas RD e BD-rate a partir do results.csv do collect.py.
+
+Ambiente: analysis (numpy, scipy, matplotlib).
+
+BD-rate (decisão de leitura do template, 26/11):
+  - valor principal = porte fiel do bdRateExtend do template WG7N1646 (scripts/bdrate.py):
+    PCHIP de log10(taxa) em função do PSNR, integrado na faixa comum de PSNR
+    [max dos mínimos, min dos máximos], sem extrapolação; sinal negativo quando o
+    testado economiza taxa.
+  - conferência = scipy PchipInterpolator.integrate; deve coincidir em curva monotônica.
+  - curva não monotônica (PSNR não estritamente crescente com a taxa) é DETECTADA e
+    REPORTADA. O valor que o template daria aparece, mas fica fora da média válida.
+  - média entre sequências = média aritmética, como o Summary. São dadas duas: a do
+    template (tudo que dá número) e a válida (sem curvas não monotônicas).
+
+Uso:
+  analyze.py results.csv [--config configs/analysis.json] [--out analysis_out]
+  analyze.py results.csv --template-csv DIR [--seq-map breakdance_untracked=bartender_tracked]
+      escreve, por série, um CSV no formato do VPCC-GS.csv para o gsc_csv2excel.py
+      (crosscheck contra o template com os mesmos pontos)
+"""
+import argparse, csv, fnmatch, json, math, sys
+from collections import defaultdict
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import bdrate  # noqa: E402
+
+FW = Path(__file__).resolve().parent.parent
+NUM = {"rate_bytes", "n_rate_files", "psnr_rgb_avg", "psnr_yuv_avg", "ssim_avg",
+       "chunk_div", "mem_sched", "metric_threads"}
+
+# paleta categórica (skill dataviz, palette.md: slot 1 azul, slot 2 laranja)
+C_REF, C_TEST = "#257de0", "#f47230"
+INK, INK2, GRID = "#1f1f1f", "#6b6b6b", "#e6e6e6"
+
+
+# --------------------------------------------------------------------- leitura
+def load_rows(path):
+    rows = []
+    with open(path, newline="") as f:
+        for r in csv.DictReader(f):
+            for k in NUM:
+                if k in r:
+                    v = r[k]
+                    r[k] = float(v) if v not in ("", None) else None
+            rows.append(r)
+    return rows
+
+
+def load_anchor_csv(path, series):
+    """Linhas no formato do ctc/anchor_results/VPCC-GS.csv (TMC2) como uma série extra.
+    Só 1F. O frame vem do start_frame de configs/scenes.json (frame_0000 se a cena não estiver lá)."""
+    scenes = json.loads((FW / "configs/scenes.json").read_text())
+    rows = []
+    with open(path) as f:
+        keys = [k.strip() for k in next(f).split(",")]
+        for line in f:
+            v = dict(zip(keys, (x.strip() for x in line.split(","))))
+            if v["length"] != "1F":
+                continue
+            sc = v["seq"]
+            fr = f"frame_{scenes.get(sc, {}).get('start_frame', 0):04d}"
+            g = lambda k: float(v[k]) if v.get(k) not in (None, "") else None
+            rows.append({"series": series, "method": "vpcc", "scene": sc, "frame": fr,
+                         "point": v["rate"], "rate_param_type": "rate_point",
+                         "rate_param_value": v["rate"], "rate_bytes": g("total_Byte"),
+                         "rate_source": "anchor_csv", "n_rate_files": None,
+                         "psnr_rgb_avg": g("RGB-PSNR"), "psnr_yuv_avg": g("YUV-PSNR"),
+                         "ssim_avg": g("YUV-SSIM"), "chunk_div": None, "mem_sched": None,
+                         "method_version": None, "metric_threads": None,
+                         "tools_version": f"anchor_csv {Path(path).name} (versão da métrica não declarada)",
+                         "metrics_path": str(path)})
+    return rows
+
+
+def series_role(cfg, s):
+    if s in cfg["series"]:
+        return cfg["series"][s]["role"], cfg["series"][s].get("reason", "")
+    for pat, why in cfg.get("excluded_series_patterns", {}).items():
+        if fnmatch.fnmatch(s, pat):
+            return "excluded", why
+    return "unknown", "série sem papel em configs/analysis.json"
+
+
+def curves(rows):
+    """{(série, cena, frame): [linhas ordenadas por taxa]}"""
+    c = defaultdict(list)
+    for r in rows:
+        c[(r["series"], r["scene"], r["frame"])].append(r)
+    for k in c:
+        c[k].sort(key=lambda r: (r["rate_bytes"] is None, r["rate_bytes"] or 0))
+    return dict(c)
+
+
+def check_curve(pts, metric):
+    """Problemas de uma curva para uma métrica. Lista vazia = monotônica e completa."""
+    issues = []
+    usable = [p for p in pts if p["rate_bytes"] is not None and p[metric] is not None]
+    if len(usable) < len(pts):
+        issues.append(f"{len(pts) - len(usable)} ponto(s) sem taxa ou sem {metric}")
+    for a, b in zip(usable, usable[1:]):
+        if b["rate_bytes"] == a["rate_bytes"]:
+            issues.append(f"taxa repetida {a['point']}={b['point']} ({a['rate_bytes']:.0f} B)")
+        elif b[metric] <= a[metric]:
+            issues.append(f"PSNR cai: {a['point']} {a[metric]:.4f} dB -> "
+                          f"{b['point']} {b[metric]:.4f} dB com mais taxa")
+    if len(usable) < 2:
+        issues.append("menos de 2 pontos")
+    return usable, issues
+
+
+# --------------------------------------------------------------------- BD
+def bd_one(ref, test, metric, cfg):
+    """BD-rate de test contra ref numa métrica. Devolve dict com tudo que vai ao relatório."""
+    ref_u, ref_iss = check_curve(ref, metric)
+    test_u, test_iss = check_curve(test, metric)
+    out = {"n_ref": len(ref_u), "n_test": len(test_u),
+           "ref_issues": ref_iss, "test_issues": test_iss,
+           "lo": None, "hi": None, "n_ref_in": None, "n_test_in": None,
+           "bd_template": None, "bd_scipy": None, "status": "OK", "notes": []}
+    if len(ref_u) < 2 or len(test_u) < 2:
+        out["status"] = "POUCOS_PONTOS"
+        return out
+    ra = [p["rate_bytes"] for p in ref_u]; da = [p[metric] for p in ref_u]
+    rb = [p["rate_bytes"] for p in test_u]; db = [p[metric] for p in test_u]
+    try:
+        lo, hi = bdrate.common_range(da, db)
+    except bdrate.NoOverlap:
+        out["status"] = "SEM_SOBREPOSICAO"
+        out["notes"].append(f"PSNR ref {min(da):.3f}-{max(da):.3f} dB, "
+                            f"testado {min(db):.3f}-{max(db):.3f} dB")
+        return out
+    out.update(lo=lo, hi=hi,
+               n_ref_in=sum(lo <= d <= hi for d in da),
+               n_test_in=sum(lo <= d <= hi for d in db),
+               ref_frac=(hi - lo) / (max(da) - min(da)),
+               test_frac=(hi - lo) / (max(db) - min(db)))
+    try:
+        out["bd_template"] = bdrate.bd_rate_template(ra, da, rb, db)
+    except ZeroDivisionError:
+        out["status"] = "ERRO_NUMERICO"
+        out["notes"].append("divisão por zero no porte do template (o Summary deixaria a célula vazia)")
+        return out
+    try:
+        out["bd_scipy"] = bdrate.bd_rate_scipy(ra, da, rb, db)
+    except ValueError as e:
+        out["notes"].append(f"scipy recusou: {e}")
+    nonmono = bool(ref_iss or test_iss)
+    if nonmono:
+        out["status"] = "NAO_MONOTONICA"
+    elif out["bd_scipy"] is not None and abs(out["bd_scipy"] - out["bd_template"]) > 1e-9:
+        out["status"] = "DIVERGE_SCIPY"
+    mp = cfg.get("min_points_in_range", 3)
+    if out["status"] == "OK" and min(out["n_ref_in"], out["n_test_in"]) < mp:
+        out["status"] = "POUCA_SOBREPOSICAO"
+    mx = cfg.get("max_points_template", 6)
+    if max(len(ref_u), len(test_u)) > mx:
+        out["notes"].append(f"curva com mais de {mx} pontos não cabe no template")
+    return out
+
+
+def fmt_pct(x):
+    return "" if x is None else f"{100 * x:+.4f}%"
+
+
+# --------------------------------------------------------------------- figura
+def figure(path, title, ref_lbl, test_lbl, ref, test, res_by_metric, cfg):
+    import numpy as np
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    mets = list(cfg["metrics"])
+    fig, axes = plt.subplots(1, len(mets), figsize=(5.2 * len(mets), 4.2), sharex=True)
+    axes = np.atleast_1d(axes)
+    for ax, met in zip(axes, mets):
+        res = res_by_metric[met]
+        if res["lo"] is not None:
+            ax.axhspan(res["lo"], res["hi"], color="#f2f2f2", zorder=0, lw=0)
+        for pts, col, lbl in ((ref, C_REF, ref_lbl), (test, C_TEST, test_lbl)):
+            u = [p for p in pts if p["rate_bytes"] is not None and p[met] is not None]
+            if not u:
+                continue
+            r = np.array([p["rate_bytes"] for p in u]); d = np.array([p[met] for p in u])
+            # interpolante do template: log10(taxa) como função do PSNR (domínio do BD)
+            if len(u) >= 2:
+                g = np.linspace(d.min(), d.max(), 300)
+                lr = np.array(bdrate.template_curve(list(r), list(d), list(g)))
+                bad = bool(check_curve(pts, met)[1])   # tracejado = curva não monotônica
+                ax.plot(10 ** lr / 1e6, g, color=col, lw=2, zorder=2, ls="--" if bad else "-")
+            ax.plot(r / 1e6, d, "o", ms=6, color=col, mec="white", mew=1.5, zorder=3, label=lbl)
+        ax.set_xscale("log")
+        fmt = matplotlib.ticker.FuncFormatter(lambda v, _: f"{v:g}")
+        ax.xaxis.set_major_formatter(fmt)
+        ax.xaxis.set_minor_formatter(fmt)
+        ax.set_title(f"{cfg['metrics'][met]}   BD-rate {fmt_pct(res['bd_template']) or '—'}"
+                     + ("" if res["status"] == "OK" else f"  [{res['status']}]"),
+                     fontsize=10, color=INK, loc="left")
+        ax.set_xlabel("taxa (MB = 10⁶ bytes, escala log)", fontsize=9, color=INK2)
+        ax.set_ylabel(f"{cfg['metrics'][met]} (dB)", fontsize=9, color=INK2)
+        ax.grid(True, which="major", color=GRID, lw=0.8)
+        ax.set_axisbelow(True)
+        for s in ("top", "right"):
+            ax.spines[s].set_visible(False)
+        for s in ("left", "bottom"):
+            ax.spines[s].set_color("#bdbdbd")
+        ax.tick_params(which="both", colors=INK2, labelsize=8.5)
+    axes[0].legend(frameon=False, fontsize=8.5, loc="lower right")
+    fig.suptitle(title, fontsize=10.5, color=INK, x=0.01, ha="left")
+    fig.text(0.01, 0.005, "faixa cinza: faixa comum de PSNR em que o BD integra · linha: interpolante "
+             "PCHIP do template (log da taxa em função do PSNR) · tracejado: curva não monotônica",
+             fontsize=8, color=INK2, ha="left", va="bottom")
+    fig.tight_layout(rect=(0, 0.04, 1, 1))
+    fig.savefig(path.with_suffix(".png"), dpi=160)
+    fig.savefig(path.with_suffix(".pdf"))
+    plt.close(fig)
+
+
+# --------------------------------------------------------------------- relatório
+def analyze(rows, cfg, out):
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "figuras").mkdir(exist_ok=True)
+    C = curves(rows)
+    L = []  # linhas do relatório
+    w = L.append
+    w("# T4: análise RD\n")
+    w(f"Pontos lidos: {len(rows)}. Curvas (série × cena × frame): {len(C)}.\n")
+
+    # séries e papéis
+    w("## Séries\n")
+    w("| série | papel | pontos | cenas | observação |")
+    w("|---|---|---|---|---|")
+    by_series = defaultdict(list)
+    for r in rows:
+        by_series[r["series"]].append(r)
+    for s in sorted(by_series):
+        role, why = series_role(cfg, s)
+        sc = sorted({r["scene"] for r in by_series[s]})
+        w(f"| {s} | {role} | {len(by_series[s])} | {', '.join(sc)} | {why} |")
+    w("")
+
+    # coerência por série (regra de configuração única, D5; uma versão por comparação)
+    w("## Coerência\n")
+    for s in sorted(by_series):
+        rs = by_series[s]
+        for k in ("tools_version", "chunk_div", "mem_sched", "method_version"):
+            vals = sorted({str(r.get(k)) for r in rs})
+            if len(vals) > 1:
+                w(f"- AVISO {s}: {k} não é único na série: {', '.join(vals)}")
+        src = sorted({r["rate_source"] for r in rs})
+        if src != ["measured_bitstream"]:
+            w(f"- AVISO {s}: fonte da taxa {', '.join(src)} (esperado só measured_bitstream)")
+        nothr = sum(r.get("metric_threads") is None for r in rs)
+        if nothr:
+            w(f"- AVISO {s}: {nothr} ponto(s) sem metric_threads (avaliados antes de 70a0bfa?)")
+    w("")
+
+    # monotonicidade de todas as curvas, inclusive as de cenas e séries excluídas
+    w("## Monotonicidade de todas as curvas\n")
+    w("Exige PSNR estritamente crescente com a taxa. Vale também para cenas e séries fora da análise.\n")
+    w("| série | cena | frame | pontos | métrica | estado |")
+    w("|---|---|---|---|---|---|")
+    mono = {}
+    for (s, sc, fr), pts in sorted(C.items()):
+        for met in cfg["metrics"]:
+            _, iss = check_curve(pts, met)
+            mono[(s, sc, fr, met)] = iss
+            w(f"| {s} | {sc} | {fr} | {len(pts)} | {cfg['metrics'][met]} | "
+              f"{'monotônica' if not iss else 'NÃO MONOTÔNICA: ' + '; '.join(iss)} |")
+    w("")
+
+    # comparações
+    bd_rows = []
+    excluded_sc = cfg.get("excluded_scenes", {})
+    for comp in cfg["comparisons"]:
+        t, ref = comp["tested"], comp["reference"]
+        w(f"## Comparação {comp['name']}: {t} (testado) × {ref} (referência)\n")
+        if comp.get("note"):
+            w(f"{comp['note']}.\n")
+        keys_t = {(sc, fr) for (s, sc, fr) in C if s == t}
+        keys_r = {(sc, fr) for (s, sc, fr) in C if s == ref}
+        if not keys_t or not keys_r:
+            w(f"Sem pontos: {t} tem {len(keys_t)} cena(s), {ref} tem {len(keys_r)}. Nada calculado.\n")
+            continue
+        common = sorted(keys_t & keys_r) if comp.get("scenes", "common") == "common" else \
+            sorted(k for k in keys_t & keys_r if k[0] in comp["scenes"])
+        only = sorted((keys_t ^ keys_r))
+        if only:
+            w("Cenas só em uma das séries (fora): " + ", ".join(f"{a}/{b}" for a, b in only) + "\n")
+        w("| cena | métrica | estado | BD-rate (template) | BD-rate (scipy) | faixa comum (dB) | "
+          "pontos na faixa ref/test | fração da faixa ref/test | observações |")
+        w("|---|---|---|---|---|---|---|---|---|")
+        per_metric = defaultdict(list)
+        for sc, fr in common:
+            ref_pts, test_pts = C[(ref, sc, fr)], C[(t, sc, fr)]
+            versions = {r["tools_version"] for r in ref_pts + test_pts}
+            res_by = {}
+            for met in cfg["metrics"]:
+                res = bd_one(ref_pts, test_pts, met, cfg)
+                if len(versions) > 1:
+                    res["notes"].append("tools_version: " + " | ".join(sorted(map(str, versions))))
+                    if not comp.get("allow_mixed_versions"):
+                        res["status"] = ("VERSOES_MISTURADAS" if res["status"] == "OK"
+                                         else res["status"] + "+VERSOES_MISTURADAS")
+                excl = excluded_sc.get(sc)
+                res_by[met] = res
+                notes = list(res["notes"])
+                if res["ref_issues"]:
+                    notes.append(f"ref: {'; '.join(res['ref_issues'])}")
+                if res["test_issues"]:
+                    notes.append(f"testado: {'; '.join(res['test_issues'])}")
+                if excl:
+                    notes.append(f"cena excluída: {excl}")
+                faixa = "" if res["lo"] is None else f"{res['lo']:.4f} – {res['hi']:.4f}"
+                pin = "" if res["lo"] is None else f"{res['n_ref_in']}/{res['n_ref']} · {res['n_test_in']}/{res['n_test']}"
+                frac = "" if res["lo"] is None else f"{res['ref_frac']:.0%} · {res['test_frac']:.0%}"
+                w(f"| {sc} | {cfg['metrics'][met]} | {res['status']}{' (excluída)' if excl else ''} | "
+                  f"{fmt_pct(res['bd_template'])} | {fmt_pct(res['bd_scipy'])} | {faixa} | {pin} | {frac} | "
+                  f"{'; '.join(notes)} |")
+                bd_rows.append({"comparison": comp["name"], "tested": t, "reference": ref,
+                                "scene": sc, "frame": fr, "metric": met, "status": res["status"],
+                                "excluded_scene": bool(excl),
+                                "bd_template": res["bd_template"], "bd_scipy": res["bd_scipy"],
+                                "psnr_lo": res["lo"], "psnr_hi": res["hi"],
+                                "n_ref": res["n_ref"], "n_test": res["n_test"],
+                                "n_ref_in": res["n_ref_in"], "n_test_in": res["n_test_in"]})
+                if not excl:
+                    per_metric[met].append((sc, res))
+            figure(out / "figuras" / f"{comp['name']}__{sc}__{fr}",
+                   f"{comp['name']} · {sc} {fr}",
+                   cfg["series"].get(ref, {}).get("label", ref),
+                   cfg["series"].get(t, {}).get("label", t),
+                   ref_pts, test_pts, res_by, cfg)
+        w("")
+        w("**Médias entre cenas** (média aritmética, como o Summary; cenas excluídas fora):\n")
+        for met, lst in per_metric.items():
+            tmpl = [r["bd_template"] for _, r in lst if r["bd_template"] is not None
+                    and "VERSOES_MISTURADAS" not in r["status"]]
+            valid = [r["bd_template"] for _, r in lst if r["status"] in ("OK", "POUCA_SOBREPOSICAO")]
+            left = [f"{sc} ({r['status']})" for sc, r in lst if r["status"] not in ("OK", "POUCA_SOBREPOSICAO")]
+            mt = fmt_pct(sum(tmpl) / len(tmpl)) if tmpl else "—"
+            mv = fmt_pct(sum(valid) / len(valid)) if valid else "—"
+            warn = [sc for sc, r in lst if r["status"] == "POUCA_SOBREPOSICAO"]
+            w(f"- {cfg['metrics'][met]}: média válida {mv} sobre {len(valid)} cena(s)"
+              + (f" (com AVISO de pouca sobreposição: {', '.join(warn)})" if warn else "")
+              + f"; como o template daria (sem versões misturadas) {mt} sobre {len(tmpl)} cena(s)"
+              + (f"; fora da média válida: {', '.join(left)}" if left else ""))
+        w("")
+
+    (out / "report.md").write_text("\n".join(L) + "\n")
+    cols = ["comparison", "tested", "reference", "scene", "frame", "metric", "status",
+            "excluded_scene", "bd_template", "bd_scipy", "psnr_lo", "psnr_hi",
+            "n_ref", "n_test", "n_ref_in", "n_test_in"]
+    with open(out / "bd_rate.csv", "w", newline="") as f:
+        wr = csv.DictWriter(f, fieldnames=cols, lineterminator="\n")
+        wr.writeheader()
+        for r in bd_rows:
+            wr.writerow({k: ("" if r[k] is None else (repr(r[k]) if isinstance(r[k], float) else r[k]))
+                         for k in cols})
+    return "\n".join(L)
+
+
+# --------------------------------------------------------------------- export template
+def template_csv(rows, outdir, seq_map):
+    """Um CSV por série no formato do VPCC-GS.csv (colunas que o gsc_csv2excel.py mapeia).
+    Pontos de cada curva viram r01, r02, ... em ordem crescente de taxa."""
+    outdir.mkdir(parents=True, exist_ok=True)
+    C = curves(rows)
+    hdr = ["length", "seq", "rate", "total_Byte", "RGB-PSNR", "YUV-PSNR", "YUV-SSIM"]
+    files = defaultdict(list)
+    for (s, sc, fr), pts in sorted(C.items()):
+        if len(pts) > 6:
+            print(f"AVISO: {s}/{sc} tem {len(pts)} pontos; o template só lê 6", file=sys.stderr)
+        for i, p in enumerate(pts, 1):
+            files[s].append(["1F", seq_map.get(sc, sc), f"r{i:02d}", repr(p["rate_bytes"]),
+                             repr(p["psnr_rgb_avg"]), repr(p["psnr_yuv_avg"]),
+                             "" if p["ssim_avg"] is None else repr(p["ssim_avg"])])
+    for s, lines in files.items():
+        with open(outdir / f"{s}.csv", "w") as f:
+            f.write(", ".join(hdr) + "\n")
+            for ln in lines:
+                f.write(", ".join(ln) + "\n")
+        print(f"{outdir / (s + '.csv')}: {len(lines)} linhas", file=sys.stderr)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("csv", type=Path)
+    ap.add_argument("--config", type=Path, default=FW / "configs/analysis.json")
+    ap.add_argument("--out", type=Path, default=Path("analysis_out"))
+    ap.add_argument("--template-csv", type=Path, help="exporta CSVs para o gsc_csv2excel.py")
+    ap.add_argument("--anchor-csv", action="append", default=[], metavar="CSV:SERIE",
+                    help="acrescenta uma série lida de um CSV no formato do VPCC-GS.csv")
+    ap.add_argument("--seq-map", action="append", default=[],
+                    help="cena=nome_no_template (a cena não existe no template)")
+    a = ap.parse_args()
+    rows = load_rows(a.csv)
+    for spec in a.anchor_csv:
+        path, series = spec.rsplit(":", 1)
+        rows += load_anchor_csv(path, series)
+    if a.template_csv:
+        template_csv(rows, a.template_csv, dict(m.split("=", 1) for m in a.seq_map))
+        return
+    cfg = json.loads(a.config.read_text())
+    print(analyze(rows, cfg, a.out))
+    print(f"\n-> {a.out}/report.md, {a.out}/bd_rate.csv, {a.out}/figuras/", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    main()
