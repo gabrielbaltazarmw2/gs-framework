@@ -75,6 +75,12 @@ check(st("principal_1F-C2", "makeup") == "VERSOES_MISTURADAS", "versões mistura
 rep = (work / "out/report.md").read_text()
 check("serie_misteriosa | unknown" in rep, "série sem papel reportada")
 check(len(list((work / "out/figuras").glob("*.png"))) == 6, "uma figura por cena comparada")
+check("fcgs.sync_shapes: 1 ✓" in rep and "vpcc.condition: 1F-C2" in rep, "coerência de codec_params por comparação")
+check("Resumo: sequência × BD-rate" in rep, "tabela-resumo sequência × BD-rate")
+subprocess.run([py, HERE / "analyze.py", work / "results.csv", "--template-csv", work / "tcsv"],
+               check=True, capture_output=True)
+vp = (work / "tcsv/vpcc.csv").read_text().splitlines()
+check(vp[1].split(", ")[2] == "r01" and any(", r05, " in l for l in vp), "export do V-PCC mantém r01..r05")
 
 print(f"\n{'TUDO OK' if not fails else str(len(fails)) + ' FALHA(S)'} (trabalho em {work})")
 sys.exit(1 if fails else 0)

@@ -5,26 +5,59 @@
     "psnr_yuv_avg": "YUV-PSNR"
   },
   "series": {
-    "fcgs":       {"role": "tested",    "label": "FCGS"},
-    "vpcc":       {"role": "reference", "label": "V-PCC (anchor 1F-C2)", "note": "T9; nome da pasta a confirmar quando houver pontos"},
-    "gscs_hm":    {"role": "reference", "label": "GSCS (HM)", "note": "deixou de ser anchor; só para testar o pipeline"},
-    "vpcc_csv_f891c01": {"role": "reference", "label": "V-PCC publicado (VPCC-GS.csv, f891c01)", "note": "lido com --anchor-csv; só para validar o BD contra o template; não citar"},
-    "fcgs_colab": {"role": "excluded",  "reason": "série do Colab, só para o apêndice de reprodutibilidade"}
+    "fcgs": {
+      "role": "tested",
+      "label": "FCGS"
+    },
+    "vpcc": {
+      "role": "reference",
+      "label": "V-PCC (TMC2 28.0, 1F-C2)",
+      "note": "anchor; adapter aceito em 03/12 (T9)"
+    },
+    "gscs_hm": {
+      "role": "reference",
+      "label": "GSCS (HM)",
+      "note": "deixou de ser anchor; só para testar o pipeline"
+    },
+    "fcgs_colab": {
+      "role": "excluded",
+      "reason": "série do Colab, só para o apêndice de reprodutibilidade"
+    }
   },
   "excluded_series_patterns": {
     "*_t12_mpeg15*": "registro do teste de versão da métrica (T12)"
   },
   "comparisons": [
-    {"name": "principal_1F-C2", "tested": "fcgs", "reference": "vpcc", "scenes": "common"},
-    {"name": "validacao_template", "tested": "fcgs", "reference": "vpcc_csv_f891c01", "scenes": "common", "allow_mixed_versions": true,
-     "note": "mesmos pontos vão ao template pelo gsc_csv2excel.py; critério |Δ| < 0,005 ponto percentual; não é resultado da tese"},
-    {"name": "teste_pipeline", "tested": "fcgs", "reference": "gscs_hm", "scenes": "common",
-     "note": "valida o pipeline; não é resultado da tese"}
+    {
+      "name": "principal_1F-C2",
+      "tested": "fcgs",
+      "reference": "vpcc",
+      "scenes": "common",
+      "note": "PRELIMINAR até a validação no Excel com macros (decisão de 27/11)"
+    },
+    {
+      "name": "teste_pipeline",
+      "tested": "fcgs",
+      "reference": "gscs_hm",
+      "scenes": "common",
+      "note": "valida o pipeline; não é resultado da tese"
+    }
   ],
-  "excluded_scenes": {
-    "manwithfruit_tracked": "curva RD não monotônica causada pela implementação oficial do FCGS (T16)",
-    "flowerdance": "curva RD não monotônica causada pela implementação oficial do FCGS (T16)"
+  "excluded_scenes": {},
+  "_excluded_scenes": "vazio desde 03/12: a T18 (--sync_shapes 1) tornou monotônicas as curvas object-centric; a monotonicidade continua sendo checada e reportada em todas as curvas",
+  "coherence_keys": {
+    "fcgs": [
+      "chunk_div",
+      "mem_sched",
+      "sync_shapes",
+      "determ"
+    ],
+    "vpcc": [
+      "condition",
+      "profile"
+    ]
   },
+  "_coherence_keys": "chaves de codec_params que têm de ser únicas por série nas cenas comparadas (D5); método_version e tools_version também",
   "min_points_in_range": 3,
   "_min_points_in_range": "escolha nossa, não da CTC: abaixo disso a curva tem poucos pontos na faixa comum e o BD-rate sai com AVISO",
   "max_points_template": 6,

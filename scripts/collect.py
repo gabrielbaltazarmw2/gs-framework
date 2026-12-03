@@ -8,6 +8,8 @@ Regras (documento de estado):
     (decisão "Identificação da série nos resultados").
   - Lê só <ponto>/eval/metrics.json; backups em eval_mpeg153/ nunca são lidos.
   - Taxa em bytes; nada em MB aqui (a conversão fica no analyze.py).
+  - codec_params do manifest vai inteiro (JSON) na coluna codec_params; chunk_div, mem_sched
+    e sync_shapes (FCGS) também em colunas próprias.
   - IVSSIM igual a 0,0 conta como ausente: célula vazia (decisão de 26/11).
   - Papel de cada série (testada, referência, excluída) fica em configs/analysis.json,
     não neste CSV.
@@ -31,7 +33,7 @@ SCALARS = ["om_psnr_rgb_avg", "om_psnr_yuv_avg", "ssim_avg",
            "ivssim_rgb", "ivssim_yuv", "occupancy_pct"]
 TRIPLES = {"psnr_rgb": ["r", "g", "b"], "psnr_yuv": ["y", "u", "v"]}
 FLAT = SCALARS + [f"{k}_{c}" for k, cs in TRIPLES.items() for c in cs]
-PROV = ["method_version", "chunk_div", "mem_sched",
+PROV = ["method_version", "chunk_div", "mem_sched", "sync_shapes", "codec_params",
         "tools_version", "metric_threads", "metrics_seconds", "evaluated_at",
         "metrics_path"]
 COLUMNS = FIXED + FLAT + PROV
@@ -85,6 +87,8 @@ def row_for(point, root):
     r.update({
         "method_version": man.get("method_version"),
         "chunk_div": cp.get("chunk_div"), "mem_sched": cp.get("mem_sched"),
+        "sync_shapes": cp.get("sync_shapes"),
+        "codec_params": json.dumps(cp, sort_keys=True, ensure_ascii=False, separators=(",", ":")) if cp else None,
         "tools_version": m.get("tools_version"),
         "metric_threads": m.get("metric_threads"),
         "metrics_seconds": m.get("metrics_seconds"),

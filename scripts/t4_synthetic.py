@@ -30,7 +30,10 @@ def point(root, series, method, scene, frame, name, rp, rate, rgb, yuv, *,
     man = {"method": method, "method_version": "31e59a46", "scene": scene, "frame": frame,
            "rate_param": rp, "rate_source": "measured_bitstream"}
     if method == "fcgs":
-        man["codec_params"] = {"chunk_div": chunk_div, "determ": 1, "mem_sched": mem_sched}
+        man["codec_params"] = {"chunk_div": chunk_div, "determ": 1, "mem_sched": mem_sched,
+                              "sync_shapes": 1}
+    elif method == "vpcc":
+        man["codec_params"] = {"condition": "1F-C2 (WG 7 N1646, D4)", "profile": "HM Main 10 (HM-18.0)"}
     (d / "manifest.json").write_text(json.dumps(man, indent=2))
     if not evaluate:
         return
