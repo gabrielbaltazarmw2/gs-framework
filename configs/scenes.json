@@ -150,5 +150,16 @@
     "vistas": 167,
     "start_frame": 0,
     "pendencias": "Tabela 1 da WG05 N420 (classe pela Tabela 1; o Anexo A diz object centric); CC BY 4.0; segunda vaga forward-facing da piloto da T8 (ordem de 25/11)"
+  },
+  "gymnast": {
+    "frame": "frame_0200",
+    "width": 2456,
+    "height": 2054,
+    "sparse_dir": "colmap_data/frame_0200/sparse",
+    "mask_dir": null,
+    "classe": "object_centric",
+    "vistas": 60,
+    "pendencias": "Tabela 1 da WG 7 N1646 (start frame 200, 60 vistas); zip gymnast_frame_0200.zip conferido contra a N1646 (7c4761e3...)",
+    "start_frame": 200
   }
 }
