@@ -161,5 +161,27 @@
     "vistas": 60,
     "pendencias": "Tabela 1 da WG 7 N1646 (start frame 200, 60 vistas); zip gymnast_frame_0200.zip conferido contra a N1646 (7c4761e3...)",
     "start_frame": 200
+  },
+  "bartender_sh0": {
+    "frame": "frame_0000",
+    "width": 1920,
+    "height": 1080,
+    "sparse_dir": "colmap_data/frame_0000/sparse",
+    "mask_dir": null,
+    "classe": "forward_facing",
+    "vistas": 21,
+    "pendencias": "Tabela 1 da WG 7 N1646; zip bartender_sh0_frame_0000.zip conferido (60d7ff8d...); PLY so SH0 (sem f_rest)",
+    "start_frame": 0
+  },
+  "solo_tango_male": {
+    "frame": "frame_0000",
+    "width": 4528,
+    "height": 2544,
+    "sparse_dir": "colmap_data/frame_0000/sparse",
+    "mask_dir": null,
+    "classe": "object_centric",
+    "vistas": 44,
+    "pendencias": "Tabela 1 da WG 7 N1646; zip solo_tango_male.zip conferido (aa8f3554...)",
+    "start_frame": 0
   }
 }
