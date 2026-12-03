@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # T8 p4a: extrai de um zip da CTC só o PLY do frame inicial, o sparse do COLMAP desse
 # frame e os .md5/licença da sequência para ~/mpeg/datasets/<seq>/, confere os md5
-# internos e deixa a pasta somente leitura. O zip precisa já ter sido conferido contra a N420.
+# internos e deixa a pasta somente leitura. O zip precisa já ter sido conferido contra a N420/N1646.
 # Uso: prepare_sequence.sh <zip> <frame>   ex.: prepare_sequence.sh ~/mpeg/downloads/flowerdance.zip frame_0000
 set -euo pipefail
 ZIP=$(realpath "$1"); FRAME=$2
 DS=${DATASETS:-$HOME/mpeg/datasets}
-SEQ=$(basename "$ZIP" .zip)
+SEQ=${SEQ:-$(basename "$ZIP" .zip)}   # SEQ=<seq> para zips por frame (<seq>_frame_NNNN.zip, N1646)
 DEST="$DS/$SEQ"
 
 [[ -f "$ZIP" ]] || { echo "zip não encontrado: $ZIP"; exit 1; }
