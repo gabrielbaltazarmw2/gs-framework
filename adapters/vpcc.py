@@ -10,6 +10,8 @@ Grava o ponto em <results>/vpcc/<cena>/<frame>/<rNN>/ com:
   bitstream/      só o .bin. O decoder não precisa de mais nada: o --startFrameNumber só numera
                   o arquivo de saída (decodificar com 0 dá o mesmo PLY, teste de 01/12), então a
                   taxa é o tamanho do .bin pela regra única (5/11).
+  logs/           encode.log, decode.log e as estatísticas em texto que o TMC2 escreve ao lado do .bin
+                  (_enc_bitstream.txt, _dec_bitstream.txt); o decoder não as lê, então não entram na taxa
   decoded.ply     59 propriedades float32 na ordem canônica (convertido do PLY do decoder)
   manifest.json   contrato + codec_params + env + input (versões, cfg, compilador)
   run.json        registro bruto da execução por estágio (parede, CPU com filhos, pico de RAM),
@@ -304,14 +306,22 @@ def run_point(a, rate, sc, env, imp):
     if rc != 0 or not raw.exists():
         sys.exit(f'[{rate}] decode falhou (exit {rc}); ver {work / "decode.log"}')
 
-    files = sorted(p for p in (work / 'bits').rglob('*') if p.is_file())
-    assert files == [binp], f'bitstream/ deveria ter só o .bin: {files}'
+    # O encoder e o decoder escrevem estatísticas em texto ao lado do .bin
+    # (<base>_enc_bitstream.txt, <base>_dec_bitstream.txt). O decoder não as lê: vão para logs/,
+    # fora de bitstream/ e da taxa. Qualquer outro arquivo inesperado aborta.
+    stats = sorted(p for p in (work / 'bits').iterdir() if p != binp)
+    unexpected = [p.name for p in stats if p.name not in (f'{base}_enc_bitstream.txt', f'{base}_dec_bitstream.txt')]
+    assert not unexpected, f'arquivos inesperados ao lado do .bin: {unexpected}'
+    assert binp.is_file(), f'.bin ausente: {binp}'
     rate_bytes = binp.stat().st_size
 
     tmp = point.with_name(point.name + '.tmp')
     shutil.rmtree(tmp, ignore_errors=True)
-    tmp.mkdir(parents=True)
-    shutil.copytree(work / 'bits', tmp / 'bitstream')
+    (tmp / 'bitstream').mkdir(parents=True)
+    (tmp / 'logs').mkdir()
+    shutil.copy2(binp, tmp / 'bitstream' / binp.name)
+    for p in stats + [work / 'encode.log', work / 'decode.log']:
+        shutil.copy2(p, tmp / 'logs' / p.name)
     conv = to_canonical(raw, tmp / 'decoded.ply')
     manifest = dict(
         method='vpcc', method_version=env['tmc2_commit'], scene=a.scene, frame=a.frame,
