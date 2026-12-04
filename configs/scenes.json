@@ -216,5 +216,16 @@
     "vistas": 60,
     "pendencias": "Tabela 1 da WG 7 N1646; zip tennis_player.zip conferido (0dd8ac2b...)",
     "start_frame": 0
+  },
+  "cricket_player": {
+    "frame": "frame_0000",
+    "width": 4520,
+    "height": 2540,
+    "sparse_dir": "colmap_data/frame_0000/sparse",
+    "mask_dir": null,
+    "classe": "object_centric",
+    "vistas": 60,
+    "pendencias": "Tabela 1 da WG 7 N1646; zip cricket_player.zip conferido (90e2a440...)",
+    "start_frame": 0
   }
 }
