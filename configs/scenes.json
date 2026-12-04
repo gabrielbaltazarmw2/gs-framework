@@ -238,5 +238,16 @@
     "vistas": 128,
     "pendencias": "Tabela 1 da WG 7 N1646; zip lego_ferrari.zip conferido (793e0f01...)",
     "start_frame": 0
+  },
+  "tango_duo": {
+    "frame": "frame_0000",
+    "width": 4522,
+    "height": 2538,
+    "sparse_dir": "colmap_data/frame_0000/sparse",
+    "mask_dir": null,
+    "classe": "object_centric",
+    "vistas": 44,
+    "pendencias": "Tabela 1 da WG 7 N1646; zip tango_duo.zip conferido (2ae916a3...)",
+    "start_frame": 0
   }
 }
