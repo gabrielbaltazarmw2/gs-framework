@@ -194,5 +194,16 @@
     "vistas": 44,
     "pendencias": "Tabela 1 da WG 7 N1646; zip solo_tango_female.zip conferido (8b944283...)",
     "start_frame": 0
+  },
+  "plant": {
+    "frame": "frame_0000",
+    "width": 2954,
+    "height": 3968,
+    "sparse_dir": "colmap_data/frame_0000/sparse",
+    "mask_dir": null,
+    "classe": "object_centric",
+    "vistas": 66,
+    "pendencias": "Tabela 1 da WG 7 N1646; zip plant.zip conferido (77ac2b4f...)",
+    "start_frame": 0
   }
 }
