@@ -260,5 +260,16 @@
     "vistas": 132,
     "pendencias": "Tabela 1 da WG 7 N1646; zip lego_bugatti.zip conferido (b393ed28...)",
     "start_frame": 0
+  },
+  "library": {
+    "frame": "frame_0000",
+    "width": 3793,
+    "height": 2131,
+    "sparse_dir": "colmap_data/frame_0000/sparse",
+    "mask_dir": null,
+    "classe": "object_centric",
+    "vistas": 100,
+    "pendencias": "Tabela 1 da WG 7 N1646; zip library.zip conferido (27bafa23...)",
+    "start_frame": 0
   }
 }
