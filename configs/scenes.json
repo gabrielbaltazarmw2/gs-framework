@@ -227,5 +227,16 @@
     "vistas": 60,
     "pendencias": "Tabela 1 da WG 7 N1646; zip cricket_player.zip conferido (90e2a440...)",
     "start_frame": 0
+  },
+  "lego_ferrari": {
+    "frame": "frame_0000",
+    "width": 4594,
+    "height": 5514,
+    "sparse_dir": "colmap_data/frame_0000/sparse",
+    "mask_dir": null,
+    "classe": "object_centric",
+    "vistas": 128,
+    "pendencias": "Tabela 1 da WG 7 N1646; zip lego_ferrari.zip conferido (793e0f01...)",
+    "start_frame": 0
   }
 }
