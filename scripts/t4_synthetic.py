@@ -39,7 +39,7 @@ def point(root, series, method, scene, frame, name, rp, rate, rgb, yuv, *,
         return
     met = {"psnr_rgb_avg": rgb, "psnr_yuv_avg": yuv,
            "om_psnr_rgb_avg": rgb + 0.5, "om_psnr_yuv_avg": yuv + 0.5,
-           "ssim_avg": 0.95, "ivssim_rgb": ivssim, "ivssim_yuv": ivssim,
+           "ssim_avg": 1 - 10 ** (-rgb / 20), "ivssim_rgb": ivssim, "ivssim_yuv": ivssim,
            "occupancy_pct": 87.5,
            "psnr_rgb": [rgb - 0.1, rgb, rgb + 0.1], "psnr_yuv": [yuv - 1, yuv + 1, yuv + 2]}
     mj = {"method": method, "scene": scene, "frame": frame, "rate_param": rp,

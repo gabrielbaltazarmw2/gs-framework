@@ -69,6 +69,10 @@ check(abs(float(bd[("teste_pipeline", "breakdance_untracked", "psnr_rgb_avg")]["
       "breakdance sintética: BD = −10%")
 check(st("principal_1F-C2", "bartender_semitracked") == "OK", "curva normal: OK")
 check(st("principal_1F-C2", "manwithfruit_tracked") == "NAO_MONOTONICA", "não monotônica detectada")
+check(bd[("principal_1F-C2", "manwithfruit_tracked", "psnr_rgb_avg")]["bd_template"] == "",
+      "não monotônica: BD-rate não calculado (critério de 07/12)")
+check(st("principal_1F-C2", "bartender_semitracked") == "OK"
+      and bd[("principal_1F-C2", "bartender_semitracked", "ssim_avg")]["status"] == "OK", "YUV-SSIM calculado")
 check(st("principal_1F-C2", "breakfast_semitracked") == "POUCA_SOBREPOSICAO", "pouca sobreposição detectada")
 check(st("principal_1F-C2", "cinema_tracked") == "SEM_SOBREPOSICAO", "sem sobreposição detectada")
 check(st("principal_1F-C2", "makeup") == "VERSOES_MISTURADAS", "versões misturadas detectadas")

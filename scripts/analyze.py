@@ -104,8 +104,8 @@ def check_curve(pts, metric):
         if b["rate_bytes"] == a["rate_bytes"]:
             issues.append(f"taxa repetida {a['point']}={b['point']} ({a['rate_bytes']:.0f} B)")
         elif b[metric] <= a[metric]:
-            issues.append(f"PSNR cai: {a['point']} {a[metric]:.4f} dB -> "
-                          f"{b['point']} {b[metric]:.4f} dB com mais taxa")
+            issues.append(f"{metric} cai: {a['point']} {a[metric]:.6g} -> "
+                          f"{b['point']} {b[metric]:.6g} com mais taxa")
     if len(usable) < 2:
         issues.append("menos de 2 pontos")
     return usable, issues
@@ -134,14 +134,19 @@ def bd_one(ref, test, metric, cfg):
         lo, hi = bdrate.common_range(da, db)
     except bdrate.NoOverlap:
         out["status"] = "SEM_SOBREPOSICAO"
-        out["notes"].append(f"PSNR ref {min(da):.3f}-{max(da):.3f} dB, "
-                            f"testado {min(db):.3f}-{max(db):.3f} dB")
+        out["notes"].append("não calculável: sem faixa comum de qualidade")
+        if ref_iss or test_iss:
+            out["status"] = "SEM_SOBREPOSICAO+NAO_MONOTONICA"
         return out
     out.update(lo=lo, hi=hi,
                n_ref_in=sum(lo <= d <= hi for d in da),
                n_test_in=sum(lo <= d <= hi for d in db),
                ref_frac=(hi - lo) / (max(da) - min(da)),
                test_frac=(hi - lo) / (max(db) - min(db)))
+    if ref_iss or test_iss:
+        # critério do central (07/12): curva não monotônica em qualquer método -> BD não calculado
+        out["status"] = "NAO_MONOTONICA"
+        return out
     try:
         out["bd_template"] = bdrate.bd_rate_template(ra, da, rb, db)
     except ZeroDivisionError:
@@ -152,10 +157,7 @@ def bd_one(ref, test, metric, cfg):
         out["bd_scipy"] = bdrate.bd_rate_scipy(ra, da, rb, db)
     except ValueError as e:
         out["notes"].append(f"scipy recusou: {e}")
-    nonmono = bool(ref_iss or test_iss)
-    if nonmono:
-        out["status"] = "NAO_MONOTONICA"
-    elif out["bd_scipy"] is not None and abs(out["bd_scipy"] - out["bd_template"]) > 1e-9:
+    if out["bd_scipy"] is not None and abs(out["bd_scipy"] - out["bd_template"]) > 1e-9:
         out["status"] = "DIVERGE_SCIPY"
     mp = cfg.get("min_points_in_range", 3)
     if out["status"] == "OK" and min(out["n_ref_in"], out["n_test_in"]) < mp:
@@ -166,8 +168,14 @@ def bd_one(ref, test, metric, cfg):
     return out
 
 
-def fmt_rng(r):
-    return "" if r is None else f"{r[0]:.3f}–{r[1]:.3f}"
+UNITS = {"psnr_rgb_avg": "dB", "psnr_yuv_avg": "dB", "ssim_avg": ""}
+
+
+def fmt_rng(r, met="psnr_rgb_avg"):
+    if r is None:
+        return ""
+    d = 3 if UNITS.get(met) == "dB" else 5
+    return f"{r[0]:.{d}f}–{r[1]:.{d}f}"
 
 
 def fmt_pct(x):
@@ -208,7 +216,8 @@ def figure(path, title, ref_lbl, test_lbl, ref, test, res_by_metric, cfg):
                      + ("" if res["status"] == "OK" else f"  [{res['status']}]"),
                      fontsize=10, color=INK, loc="left")
         ax.set_xlabel("taxa (MB = 10⁶ bytes, escala log)", fontsize=9, color=INK2)
-        ax.set_ylabel(f"{cfg['metrics'][met]} (dB)", fontsize=9, color=INK2)
+        ax.set_ylabel(cfg["metrics"][met] + (f" ({UNITS[met]})" if UNITS.get(met) else ""),
+                      fontsize=9, color=INK2)
         ax.grid(True, which="major", color=GRID, lw=0.8)
         ax.set_axisbelow(True)
         for s in ("top", "right"):
@@ -300,7 +309,9 @@ def analyze(rows, cfg, out):
         for s_ in (t, ref):
             pts_ = [p for sc, fr in common for p in C[(s_, sc, fr)]]
             checks = {"method_version": lambda p: p.get("method_version"),
-                      "tools_version": lambda p: p.get("tools_version")}
+                      "tools_version": lambda p: p.get("tools_version"),
+                      "rate_source": lambda p: p.get("rate_source"),
+                      "n_rate_files": lambda p: p.get("n_rate_files")}
             for k in ckeys.get(s_, []):
                 checks[k] = (lambda k: lambda p: json.loads(p.get("codec_params") or "{}").get(k))(k)
             for k, get in checks.items():
@@ -310,8 +321,8 @@ def analyze(rows, cfg, out):
         only = sorted((keys_t ^ keys_r))
         if only:
             w("Cenas só em uma das séries (fora): " + ", ".join(f"{a}/{b}" for a, b in only) + "\n")
-        w("| cena | métrica | estado | BD-rate (template) | BD-rate (scipy) | PSNR ref (dB) | PSNR testado (dB) | "
-          "faixa comum (dB) | pontos na faixa ref/test | fração da faixa ref/test | observações |")
+        w("| cena | métrica | estado | BD-rate (template) | BD-rate (scipy) | faixa ref | faixa testado | "
+          "faixa comum | pontos na faixa ref/test | fração da faixa ref/test | observações |")
         w("|---|---|---|---|---|---|---|---|---|---|---|")
         summary = []
         per_metric = defaultdict(list)
@@ -335,12 +346,12 @@ def analyze(rows, cfg, out):
                     notes.append(f"testado: {'; '.join(res['test_issues'])}")
                 if excl:
                     notes.append(f"cena excluída: {excl}")
-                faixa = "" if res["lo"] is None else f"{res['lo']:.4f} – {res['hi']:.4f}"
+                faixa = fmt_rng((res["lo"], res["hi"]) if res["lo"] is not None else None, met)
                 pin = "" if res["lo"] is None else f"{res['n_ref_in']}/{res['n_ref']} · {res['n_test_in']}/{res['n_test']}"
                 frac = "" if res["lo"] is None else f"{res['ref_frac']:.0%} · {res['test_frac']:.0%}"
                 w(f"| {sc} | {cfg['metrics'][met]} | {res['status']}{' (excluída)' if excl else ''} | "
-                  f"{fmt_pct(res['bd_template'])} | {fmt_pct(res['bd_scipy'])} | {fmt_rng(res['ref_range'])} | "
-                  f"{fmt_rng(res['test_range'])} | {faixa} | {pin} | {frac} | "
+                  f"{fmt_pct(res['bd_template'])} | {fmt_pct(res['bd_scipy'])} | {fmt_rng(res['ref_range'], met)} | "
+                  f"{fmt_rng(res['test_range'], met)} | {faixa} | {pin} | {frac} | "
                   f"{'; '.join(notes)} |")
                 bd_rows.append({"comparison": comp["name"], "tested": t, "reference": ref,
                                 "scene": sc, "frame": fr, "metric": met, "status": res["status"],
@@ -363,14 +374,17 @@ def analyze(rows, cfg, out):
                    ref_pts, test_pts, res_by, cfg)
         w("")
         mets = list(cfg["metrics"])
-        w("**Resumo: sequência × BD-rate** (porte do template; faixas = PSNR mínimo–máximo de cada curva, em dB):\n")
+        w("**Resumo: sequência × BD-rate** (porte do template; faixas = mínimo–máximo de cada curva, "
+          "PSNR em dB e SSIM sem unidade; pts = pontos ref/testado dentro da faixa comum):\n")
         w("| sequência | " + " | ".join(f"BD {cfg['metrics'][m]}" for m in mets) + " | estado | "
-          + " | ".join(f"{cfg['metrics'][m]} ref · testado · comum" for m in mets) + " |")
+          + " | ".join(f"{cfg['metrics'][m]} ref · testado · comum (pts)" for m in mets) + " |")
         w("|---|" + "---|" * (2 * len(mets) + 1))
         for sc, fr, rb in summary:
             st = sorted({rb[m]["status"] for m in mets})
-            rng = [f"{fmt_rng(rb[m]['ref_range'])} · {fmt_rng(rb[m]['test_range'])} · "
-                   f"{fmt_rng((rb[m]['lo'], rb[m]['hi']) if rb[m]['lo'] is not None else None)}" for m in mets]
+            rng = [f"{fmt_rng(rb[m]['ref_range'], m)} · {fmt_rng(rb[m]['test_range'], m)} · "
+                   f"{fmt_rng((rb[m]['lo'], rb[m]['hi']) if rb[m]['lo'] is not None else None, m)} "
+                   f"({rb[m]['n_ref_in'] if rb[m]['n_ref_in'] is not None else '–'}/"
+                   f"{rb[m]['n_test_in'] if rb[m]['n_test_in'] is not None else '–'} pts)" for m in mets]
             w(f"| {sc} | " + " | ".join(fmt_pct(rb[m]["bd_template"]) or "—" for m in mets)
               + f" | {', '.join(st)} | " + " | ".join(rng) + " |")
         w("")

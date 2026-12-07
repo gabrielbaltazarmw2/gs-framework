@@ -2,8 +2,10 @@
   "_doc": "T4: papel das séries e comparações do analyze.py. A série é a pasta de primeiro nível em results/. Série presente no results.csv e ausente daqui é reportada e fica fora.",
   "metrics": {
     "psnr_rgb_avg": "RGB-PSNR",
-    "psnr_yuv_avg": "YUV-PSNR"
+    "psnr_yuv_avg": "YUV-PSNR",
+    "ssim_avg": "YUV-SSIM"
   },
+  "_metrics": "as três colunas de BD-rate do Summary do WG7N1646 (T, U, V); YUV-SSIM = \"SSIM (avg)\" da métrica, opcional e só informativa na N1646",
   "series": {
     "fcgs": {
       "role": "tested",
