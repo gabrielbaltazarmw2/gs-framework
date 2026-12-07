@@ -86,5 +86,9 @@ subprocess.run([py, HERE / "analyze.py", work / "results.csv", "--template-csv",
 vp = (work / "tcsv/vpcc.csv").read_text().splitlines()
 check(vp[1].split(", ")[2] == "r01" and any(", r05, " in l for l in vp), "export do V-PCC mantém r01..r05")
 
+subprocess.run([py, HERE / "t4_figures.py", work / "results.csv", "--out", work / "fig"],
+               check=True, capture_output=True)
+check(len(list((work / "fig/figuras_resultados").glob("rd_*.png"))) == 5
+      and (work / "fig/medias_por_classe.csv").exists(), "figuras de resultados e médias por classe")
 print(f"\n{'TUDO OK' if not fails else str(len(fails)) + ' FALHA(S)'} (trabalho em {work})")
 sys.exit(1 if fails else 0)

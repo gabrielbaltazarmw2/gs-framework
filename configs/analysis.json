@@ -13,7 +13,7 @@
     },
     "vpcc": {
       "role": "reference",
-      "label": "V-PCC (TMC2 28.0, 1F-C2)",
+      "label": "V-PCC (TMC2 release-28.0)",
       "note": "anchor; adapter aceito em 03/12 (T9)"
     },
     "gscs_hm": {
