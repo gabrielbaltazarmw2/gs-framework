@@ -146,10 +146,10 @@
     "height": 1294,
     "sparse_dir": "colmap_data/frame_0000/sparse",
     "mask_dir": null,
-    "classe": "forward_facing",
+    "classe": "object_centric",
     "vistas": 167,
     "start_frame": 0,
-    "pendencias": "Tabela 1 da WG05 N420 (classe pela Tabela 1; o Anexo A diz object centric); CC BY 4.0; segunda vaga forward-facing da piloto da T8 (ordem de 25/11)"
+    "pendencias": "Classe object-centric pela Tabela 1 da WG 7 N1646 (decisão D6 de 25/11; na N420 a Tabela 1 dava forward-facing e o Anexo A object centric); CC BY 4.0; estava na ordem forward-facing da piloto da T8 (25/11), que ficou congelada sem ela"
   },
   "gymnast": {
     "frame": "frame_0200",
