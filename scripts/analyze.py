@@ -225,7 +225,7 @@ def figure(path, title, ref_lbl, test_lbl, ref, test, res_by_metric, cfg):
         for s in ("left", "bottom"):
             ax.spines[s].set_color("#bdbdbd")
         ax.tick_params(which="both", colors=INK2, labelsize=8.5)
-    axes[0].legend(frameon=False, fontsize=8.5, loc="lower right")
+    axes[0].legend(frameon=False, fontsize=8.5, loc="upper left")
     fig.suptitle(title, fontsize=10.5, color=INK, x=0.01, ha="left")
     fig.text(0.01, 0.005, "faixa cinza: faixa comum de PSNR em que o BD integra · linha: interpolante "
              "PCHIP do template (log da taxa em função do PSNR) · tracejado: curva não monotônica",
