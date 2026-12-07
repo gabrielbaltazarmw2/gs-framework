@@ -1,0 +1,3 @@
+classe,psnr_rgb_avg,psnr_rgb_avg_n,psnr_yuv_avg,psnr_yuv_avg_n,ssim_avg,ssim_avg_n,sequencias,com_pouca_sobreposicao
+forward-facing,0.5791489795610364,2,0.6223438215162429,2,0.5779368402037289,2,bartender_semitracked breakfast_semitracked,breakfast_semitracked:RGB-PSNR
+object-centric,0.2352888035265025,2,0.2782659999175868,2,0.08676458989367952,2,flowerdance manwithfruit_tracked,flowerdance:RGB-PSNR flowerdance:YUV-PSNR flowerdance:YUV-SSIM
