@@ -310,13 +310,18 @@ def analyze(rows, cfg, out):
             pts_ = [p for sc, fr in common for p in C[(s_, sc, fr)]]
             checks = {"method_version": lambda p: p.get("method_version"),
                       "tools_version": lambda p: p.get("tools_version"),
-                      "rate_source": lambda p: p.get("rate_source"),
-                      "n_rate_files": lambda p: p.get("n_rate_files")}
+                      "rate_source": lambda p: p.get("rate_source")}
             for k in ckeys.get(s_, []):
                 checks[k] = (lambda k: lambda p: json.loads(p.get("codec_params") or "{}").get(k))(k)
             for k, get in checks.items():
                 vals = sorted({str(get(p)) for p in pts_})
                 w(f"- {s_}.{k}: " + (f"{vals[0]} ✓" if len(vals) == 1 else "AVISO, não é único: " + " | ".join(vals)))
+            # n_rate_files é informativo: a taxa é a soma de todos os arquivos em bitstream/ (regra de
+            # 5/11), e o número de arquivos pode variar com a cena e o λ (o FCGS grava uma árvore)
+            nf = [p.get("n_rate_files") for p in pts_ if p.get("n_rate_files") is not None]
+            if nf:
+                w(f"- {s_}.n_rate_files (informativo): {int(min(nf))}" +
+                  ("" if min(nf) == max(nf) else f" a {int(max(nf))}") + " arquivo(s) somados por ponto")
         w("")
         only = sorted((keys_t ^ keys_r))
         if only:
