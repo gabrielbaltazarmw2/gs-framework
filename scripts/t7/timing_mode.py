@@ -48,7 +48,9 @@ TMC2_DIR = HOME / 'mpeg/methods/tmc2'
 IMP_DIR = HOME / 'mpeg/tools/mpeg-gsc-importance_mpeg156'
 VPCC_ADAPTER_WORK = HOME / 'mpeg/scratch/vpcc_adapter'
 
-SCENES = ['manwithfruit_tracked', 'flowerdance', 'breakfast_semitracked', 'bartender_semitracked']
+SCENE_SETS = {'piloto': ['manwithfruit_tracked', 'flowerdance', 'breakfast_semitracked', 'bartender_semitracked'],
+              'ampliada': ['cinema_semitracked', 'gymnast', 'corsair']}   # amostra ampliada (central, 08/12)
+SCENES = SCENE_SETS['piloto']
 LAMBDAS = ['1e-4', '2e-4', '4e-4', '8e-4', '16e-4']
 RATES = ['r01', 'r02', 'r03', 'r04', 'r05']
 FCGS_SERIES = dict(chunk_div=4, mem_sched=2, sync_shapes=1, determ=1)   # critério (6), decisão 5
@@ -138,10 +140,17 @@ def parse_rounds(s):
 
 
 # ------------------------------------------------------------------ pontos
-def discover():
-    """Os 40 pontos da piloto, em ordem fixa: por sequência, FCGS nos 5 λ e depois V-PCC r01 a r05."""
+def scene_list(spec='piloto'):
+    if spec in SCENE_SETS:
+        return SCENE_SETS[spec]
+    return [x.strip() for x in spec.split(',') if x.strip()]
+
+
+def discover(scenes='piloto'):
+    """Pontos em ordem fixa: por sequência, FCGS nos 5 λ e depois V-PCC r01 a r05 (10 por sequência)."""
     keys = []
-    for s in SCENES:
+    sl = scene_list(scenes)
+    for s in sl:
         for method, names in (('fcgs', [f'lmd{l}' for l in LAMBDAS]), ('vpcc', RATES)):
             frames = sorted(p.name for p in (RESULTS / method / s).iterdir() if p.is_dir())
             assert len(frames) == 1, f'{method}/{s}: esperado 1 quadro, achei {frames}'
@@ -149,12 +158,12 @@ def discover():
                 p = RESULTS / method / s / frames[0] / n
                 assert p.is_dir(), f'ponto ausente: {p}'
                 keys.append(key_of(method, s, frames[0], n))
-    assert len(keys) == 40, len(keys)
+    assert len(keys) == 10 * len(sl), len(keys)
     return keys
 
 
-def select(spec):
-    keys = discover()
+def select(spec, scenes='piloto'):
+    keys = discover(scenes)
     if spec == 'all':
         return keys
     if spec == 'ensaio':   # critério (2): 1 FCGS e 1 V-PCC, ciclo completo
@@ -168,6 +177,62 @@ def select(spec):
 
 def point_dir(key):
     return RESULTS / key
+
+
+# ------------------------------------------------------------------ ambiente dos processos
+def clean_env():
+    """Ambiente sem conda para o V-PCC (o adapter recusa conda ativo): tira CONDA_*, _CE_* e os
+    diretórios do conda do PATH."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith(('CONDA', '_CE_'))}
+    env['PATH'] = ':'.join(p for p in os.environ.get('PATH', '').split(':') if 'conda' not in p)
+    return env
+
+
+def env_report():
+    return dict(python=sys.executable, conda_default_env=os.environ.get('CONDA_DEFAULT_ENV'),
+                conda_prefix=os.environ.get('CONDA_PREFIX'),
+                path_has_conda=any('conda' in p for p in os.environ.get('PATH', '').split(':')),
+                tmc3=shutil.which('tmc3'))
+
+
+def env_problems(method, r):
+    if method == 'vpcc':
+        bad = [k for k in ('conda_default_env', 'conda_prefix') if r[k]] + (['PATH com conda'] if r['path_has_conda'] else [])
+        return [f'V-PCC com conda ativo: {bad}'] if bad else []
+    p = []
+    if r['conda_default_env'] != 'fcgs':
+        p.append(f'FCGS fora do env fcgs: {r["conda_default_env"]}')
+    if '/envs/fcgs/' not in (r['python'] or ''):
+        p.append(f'python do FCGS não é o do env fcgs: {r["python"]}')
+    if not r['tmc3']:
+        p.append('tmc3 fora do PATH no env fcgs')
+    return p
+
+
+def worker_cmd(method, args):
+    if method == 'fcgs':
+        conda = os.environ.get('CONDA_EXE', 'conda')
+        return [conda, 'run', '-n', 'fcgs', '--no-capture-output', 'python', SCRIPT] + args, None
+    return ['/usr/bin/python3', SCRIPT] + args, clean_env()
+
+
+def preflight():
+    """Checagem do ambiente dentro do script, antes do primeiro job: um processo de cada método."""
+    out, probs = {}, []
+    for method in ('fcgs', 'vpcc'):
+        cmd, env = worker_cmd(method, ['envcheck', '--method', method])
+        r = subprocess.run([str(c) for c in cmd], env=env, capture_output=True, text=True)
+        try:
+            rep = json.loads(r.stdout.strip().splitlines()[-1])
+        except (IndexError, ValueError):
+            rep = dict(error=(r.stdout + r.stderr)[-500:])
+        out[method] = rep
+        probs += env_problems(method, rep) if 'error' not in rep else [f'{method}: {rep["error"]}']
+    return out, probs
+
+
+def cmd_envcheck(a):
+    print(json.dumps(env_report()))
 
 
 # ------------------------------------------------------------------ hardware e ambiente
@@ -213,7 +278,9 @@ def stable_hw(h):
 
 # ------------------------------------------------------------------ plan
 def cmd_plan(a):
-    keys = select(a.points)
+    keys = select(a.points, a.scenes)
+    envs, env_probs = preflight()
+    print('ambiente:', json.dumps(envs, ensure_ascii=False))
     sys.path.insert(0, str(FRAMEWORK / 'adapters'))
     import vpcc as V   # só stdlib
     print(f'framework: {framework_state()} | results: {RESULTS}')
@@ -221,7 +288,7 @@ def cmd_plan(a):
     print(f'importância HEAD {git_head(IMP_DIR)} | EXPECTED do adapter: {V.EXPECTED}')
     tmc3 = sh(['conda', 'run', '-n', 'fcgs', 'which', 'tmc3'])
     print(f'tmc3 no env fcgs: {tmc3}')
-    problems, est, md5_cache = [], 0.0, {}
+    problems, est, md5_cache = list(env_probs), 0.0, {}
     for k in keys:
         P = point_dir(k)
         man = json.loads((P / 'manifest.json').read_text())
@@ -264,6 +331,8 @@ def cmd_plan(a):
                 for s in VPCC_STAGES:
                     print('   ', s, ' '.join(sub_paths(st[s]['cmd'])))
         est += e
+    print(f'\n{len(keys)} pontos: ' + ', '.join(f'{s} {sum(1 for k in keys if k.split("/")[1] == s and k.startswith(m))}{m}'
+                                       for s in scene_list(a.scenes) for m in ('fcgs', 'vpcc')))
     print(f'\nsoma dos tempos guardados (com carga, só indicativo): {est / 60:.0f} min por rodada'
           f' -> {6 * est / 3600:.1f} h para aquecimento + 5 rodadas, sem a espera de carga nem o overhead do conda run')
     print('\nhardware:', json.dumps(hardware(), indent=1, ensure_ascii=False))
@@ -290,40 +359,39 @@ def wait_load(max_load, max_wait_min):
 
 
 def cmd_run(a):
-    keys = select(a.points)
+    keys = select(a.points, a.scenes)
     fw = framework_state()
     if fw['dirty'] and not a.allow_dirty:
         sys.exit(f'framework com cópia suja ({fw["commit"]}): commit antes (ou --allow_dirty só para teste)')
+    envs, env_probs = preflight()
+    print('ambiente:', json.dumps(envs, ensure_ascii=False), flush=True)
+    if env_probs:
+        sys.exit('ambiente fora do esperado, nada roda: ' + '; '.join(env_probs))
     SESSIONS.mkdir(parents=True, exist_ok=True)
     session = SESSIONS / f'{dt.datetime.now():%Y%m%d_%H%M%S}.json'
-    session.write_text(json.dumps(dict(start=now(), framework=fw, hardware=hardware(), points=keys,
+    session.write_text(json.dumps(dict(start=now(), framework=fw, hardware=hardware(), points=keys, env_preflight=envs,
                                        rounds=parse_rounds(a.rounds), argv=sys.argv), indent=2, ensure_ascii=False))
-    print(f'sessão {session}')
-    conda = os.environ.get('CONDA_EXE', 'conda')
+    print(f'sessão {session}', flush=True)
     for rnd in parse_rounds(a.rounds):
         l1, waited = wait_load(a.max_load, a.max_wait_min)
-        print(f'== rodada {rnd} ({len(keys)} pontos) | load {l1:.2f} | espera {waited} s | {now()}')
+        print(f'== rodada {rnd} ({len(keys)} pontos) | load {l1:.2f} | espera {waited} s | {now()}', flush=True)
         for i, k in enumerate(keys, 1):
             out = raw_path(rnd, k)
             if out.exists():
                 if not a.redo:
-                    print(f'  [{i}/{len(keys)}] {k}: já medido nesta rodada, pulando')
+                    print(f'  [{i}/{len(keys)}] {k}: já medido nesta rodada, pulando', flush=True)
                     continue
                 out.rename(out.with_suffix(f'.superseded_{dt.datetime.now():%Y%m%d_%H%M%S}.json'))
-            worker = [SCRIPT, 'point', '--key', k, '--round', str(rnd), '--session', str(session)]
-            if k.startswith('fcgs/'):
-                cmd = [conda, 'run', '-n', 'fcgs', '--no-capture-output', 'python'] + worker
-            else:
-                cmd = ['/usr/bin/python3'] + worker
+            cmd, env = worker_cmd(k.split('/')[0], ['point', '--key', k, '--round', str(rnd), '--session', str(session)])
             t0 = time.time()
-            rc = subprocess.run([str(c) for c in cmd]).returncode
-            print(f'  [{i}/{len(keys)}] {k}: exit {rc} ({time.time() - t0:.0f} s com o overhead)')
+            rc = subprocess.run([str(c) for c in cmd], env=env).returncode
+            print(f'  [{i}/{len(keys)}] {k}: exit {rc} ({time.time() - t0:.0f} s com o overhead)', flush=True)
             if rc == EXIT_MISMATCH:
                 sys.exit(f'PARE: bitstream ou PLY decodificado diferente do guardado em {k} (rodada {rnd}). '
                          f'Registro em {out}. Levar ao central (critério 1).')
             if rc != 0:
                 sys.exit(f'falha em {k} (rodada {rnd}, exit {rc}); nada mais roda')
-        print(f'== rodada {rnd} concluída | {now()}')
+        print(f'== rodada {rnd} concluída | {now()}', flush=True)
 
 
 # ------------------------------------------------------------------ point (mede um ponto)
@@ -425,7 +493,9 @@ def cmd_point(a):
                framework=framework_state(), interpreter=sys.executable,
                env_vars={v: os.environ.get(v) for v in ('OMP_NUM_THREADS', 'PYTORCH_CUDA_ALLOC_CONF',
                                                         'CUDA_VISIBLE_DEVICES', 'CONDA_DEFAULT_ENV')})
-    err = (point_fcgs if k.startswith('fcgs/') else point_vpcc)(k, P, man, run0, rec)
+    rec['env'] = env_report()
+    ep = env_problems(k.split('/')[0], rec['env'])
+    err = '; '.join(ep) if ep else (point_fcgs if k.startswith('fcgs/') else point_vpcc)(k, P, man, run0, rec)
     rec['finished'] = now()
     rec['error'] = err
     out = raw_path(a.round, k)
@@ -489,7 +559,7 @@ def dispersion_keys(k):
 
 
 def cmd_aggregate(a):
-    keys = select(a.points)
+    keys = select(a.points, a.scenes)
     rounds = [r for r in parse_rounds(a.rounds) if r != 0]   # rodada 0 = aquecimento, descartada
     fw = framework_state()
     summary = []
@@ -566,10 +636,12 @@ def main():
     sp = p.add_subparsers(dest='cmd', required=True)
     q = sp.add_parser('plan')
     q.add_argument('--points', default='all', help="'all', 'ensaio' ou chaves separadas por vírgula")
+    q.add_argument('--scenes', default='piloto', help="'piloto', 'ampliada' ou sequências separadas por vírgula")
     q.add_argument('--show_cmds', action='store_true')
     q = sp.add_parser('run')
     q.add_argument('--rounds', required=True, help="ex.: 0, 0-5, 6")
     q.add_argument('--points', default='all')
+    q.add_argument('--scenes', default='piloto')
     q.add_argument('--max_load', type=float, default=1.0)
     q.add_argument('--max_wait_min', type=float, default=20)
     q.add_argument('--redo', action='store_true', help='remede ponto já medido na rodada (o antigo fica como .superseded)')
@@ -578,13 +650,16 @@ def main():
     q.add_argument('--key', required=True)
     q.add_argument('--round', type=int, required=True)
     q.add_argument('--session', required=True)
+    q = sp.add_parser('envcheck')
+    q.add_argument('--method', choices=['fcgs', 'vpcc'], required=True)
     q = sp.add_parser('aggregate')
     q.add_argument('--rounds', required=True)
     q.add_argument('--points', default='all')
+    q.add_argument('--scenes', default='piloto')
     q.add_argument('--min_reps', type=int, default=5)
     q.add_argument('--to_results', action='store_true', help='escreve results/<ponto>/timing.json se não existir')
     a = p.parse_args()
-    dict(plan=cmd_plan, run=cmd_run, point=cmd_point, aggregate=cmd_aggregate)[a.cmd](a)
+    dict(plan=cmd_plan, run=cmd_run, point=cmd_point, aggregate=cmd_aggregate, envcheck=cmd_envcheck)[a.cmd](a)
 
 
 if __name__ == '__main__':
