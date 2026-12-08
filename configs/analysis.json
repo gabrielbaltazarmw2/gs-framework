@@ -38,6 +38,15 @@
       "note": "PRELIMINAR até a validação no Excel com macros (decisão de 27/11)"
     },
     {
+      "name": "teto_geometria",
+      "tested": "fcgs",
+      "reference": "vpcc",
+      "scenes": "common",
+      "tested_rate": "sem_posicao",
+      "compare_with": "principal_1F-C2",
+      "note": "LIMITE CONTRAFACTUAL (regra do central de 08/12, 11:25): FCGS com R' = R_total − R_pos contra o V-PCC intacto; não é um codec"
+    },
+    {
       "name": "teste_pipeline",
       "tested": "fcgs",
       "reference": "gscs_hm",
@@ -65,5 +74,9 @@
   "max_points_template": 6,
   "_max_points_template": "o Summary do WG7N1646 lê 6 linhas por sequência",
   "crosscheck_tolerance_pct": 0.005,
-  "_crosscheck_tolerance_pct": "N1646: crosscheck aprovado com diferença < 0,005% de BD-rate (0,00% no Summary)"
+  "_crosscheck_tolerance_pct": "N1646: crosscheck aprovado com diferença < 0,005% de BD-rate (0,00% no Summary)",
+  "sensitivity_exclude": {
+    "corsair": "teto de qualidade do FCGS por quantização da caixa da geometria (achado da T8)"
+  },
+  "_sensitivity_exclude": "decisão do central de 08/12, 14:40, antes do resultado da corsair: a média de classe sai com todas e, ao lado, sem estas sequências, rotulada como análise de sensibilidade"
 }

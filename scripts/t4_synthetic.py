@@ -24,7 +24,7 @@ def psnr_of(rate, a, b):
 
 def point(root, series, method, scene, frame, name, rp, rate, rgb, yuv, *,
           ivssim=0.0, tools=TOOLS, threads=21, chunk_div=4, mem_sched=2, evaluate=True,
-          backup=False):
+          backup=False, pos=None):
     d = root / series / scene / frame / name
     (d / "eval").mkdir(parents=True, exist_ok=True)
     man = {"method": method, "method_version": "31e59a46", "scene": scene, "frame": frame,
@@ -35,6 +35,17 @@ def point(root, series, method, scene, frame, name, rp, rate, rgb, yuv, *,
     elif method == "vpcc":
         man["codec_params"] = {"condition": "1F-C2 (WG 7 N1646, D4)", "profile": "HM Main 10 (HM-18.0)"}
     (d / "manifest.json").write_text(json.dumps(man, indent=2))
+    if pos is not None:   # árvore de bitstream como a do FCGS: xyz_gpcc.bin por passo + atributos + cabeçalho
+        bs = d / "bitstream" / "lmd"
+        sizes = pos if isinstance(pos, list) else [pos]
+        for k, sz in enumerate(sizes):
+            (bs / str(k)).mkdir(parents=True, exist_ok=True)
+            with open(bs / str(k) / "xyz_gpcc.bin", "wb") as f:
+                f.truncate(sz)
+        with open(bs / "0" / "geo_q_sp0.b", "wb") as f:      # atributo (opacidade/escala/rotação)
+            f.truncate(int(rate) - sum(sizes) - 3)
+        with open(d / "bitstream" / "fcgs_header.bin", "wb") as f:
+            f.truncate(3)
     if not evaluate:
         return
     met = {"psnr_rgb_avg": rgb, "psnr_yuv_avg": yuv,
@@ -54,13 +65,14 @@ def point(root, series, method, scene, frame, name, rp, rate, rgb, yuv, *,
         (d / "eval_mpeg153" / "metrics.json").write_text(json.dumps(b))
 
 
-def curve(root, series, method, scene, frame, rates, a, b, names=None, **kw):
+def curve(root, series, method, scene, frame, rates, a, b, names=None, pos=None, **kw):
     names = names or [f"lmd{l}" for l in LMDS][: len(rates)]
     for i, (nm, r) in enumerate(zip(names, rates)):
         rp = {"type": "lambda", "value": LMDS[i]} if method == "fcgs" else \
              {"type": "rate_point", "value": f"r{i + 1:02d}"}
         rgb = psnr_of(r, a, b)
-        point(root, series, method, scene, frame, nm, rp, r, rgb, rgb + 3.5, **kw)
+        pp = pos[i] if isinstance(pos, tuple) else pos
+        point(root, series, method, scene, frame, nm, rp, r, rgb, rgb + 3.5, pos=pp, **kw)
 
 
 def build(root):
@@ -81,10 +93,10 @@ def build(root):
               names=[f"r{i:02d}" for i in range(1, 6)])
     # normal, com IVSSIM 0,0 (padrão)
     curve(root, "fcgs", "fcgs", "bartender_semitracked", F,
-          [2.2e6, 2.9e6, 3.8e6, 5.1e6, 7.4e6], 31.4, 11.5)
+          [2.2e6, 2.9e6, 3.8e6, 5.1e6, 7.4e6], 31.4, 11.5, pos=[400000, 200000])
     # 3) pouca sobreposição: o FCGS começa perto do topo do V-PCC
     curve(root, "fcgs", "fcgs", "breakfast_semitracked", F,
-          [8.0e6, 11e6, 16e6, 24e6, 40e6], 30.2, 11.0)
+          [8.0e6, 11e6, 16e6, 24e6, 40e6], 30.2, 11.0, pos=(900000, 900000, 900001, 900000, 900000))
     # 4) não monotônica (object-centric excluída): PSNR cai no λ mais alto
     rates = [1.5e6, 2.0e6, 2.8e6, 4.0e6, 6.5e6]
     psnr = [33.0, 34.6, 35.9, 35.1, 37.0]

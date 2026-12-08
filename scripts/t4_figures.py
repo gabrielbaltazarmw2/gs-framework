@@ -118,13 +118,26 @@ def main():
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--config", type=Path, default=FW / "configs/analysis.json")
     ap.add_argument("--comparison", default="principal_1F-C2")
+    ap.add_argument("--pos-csv", type=Path, help="R_pos por ponto (CSV da T8), necessário para o teto")
     a = ap.parse_args()
     cfg = json.loads(a.config.read_text())
     scenes_cfg = json.loads((FW / "configs/scenes.json").read_text())
     comp = next(c for c in cfg["comparisons"] if c["name"] == a.comparison)
     t, ref = comp["tested"], comp["reference"]
-    C = analyze.curves(analyze.load_rows(a.csv))
+    rows_ = analyze.load_rows(a.csv)
+    if a.pos_csv:
+        analyze.merge_pos_csv(rows_, a.pos_csv)
+    C = analyze.curves(rows_)
     common = sorted({(sc, fr) for (s, sc, fr) in C if s == t} & {(sc, fr) for (s, sc, fr) in C if s == ref})
+    if comp.get("tested_rate") == "sem_posicao":   # teto da geometria: R' = R_total − R_pos no testado
+        for sc, fr in list(common):
+            pts = C[(t, sc, fr)]
+            if any(p.get("rate_pos_bytes") is None for p in pts):
+                print(f"AVISO: {sc} sem R_pos; fora do teto", file=sys.stderr)
+                common.remove((sc, fr))
+                continue
+            C[(t, sc, fr)] = sorted([dict(p, rate_bytes=p["rate_bytes"] - p["rate_pos_bytes"]) for p in pts],
+                                    key=lambda p: p["rate_bytes"])
     figdir = a.out / "figuras_resultados"
     figdir.mkdir(parents=True, exist_ok=True)
 
@@ -134,6 +147,7 @@ def main():
     mver = metric_version(all_t + all_r)
 
     per_class = defaultdict(lambda: defaultdict(list))
+    excluded = []
     for sc, fr in common:
         rd_figure(figdir / f"rd_{sc}", sc, fr, r_lbl, t_lbl, C[(ref, sc, fr)], C[(t, sc, fr)], mver)
         cls = scenes_cfg.get(sc, {}).get("classe")
@@ -143,21 +157,28 @@ def main():
                 per_class[cls][met].append((sc, res["bd_template"], res["status"]))
             else:
                 per_class[cls].setdefault(met, [])
+                excluded.append(f"{sc} {cfg['metrics'][met]} ({res['status']})")
                 print(f"AVISO: {sc} {met} fora da média ({res['status']})", file=sys.stderr)
 
     mets = list(cfg["metrics"])
     rows = []
+    sens = cfg.get("sensitivity_exclude", {})
+    groups = []
     for cls in ("forward_facing", "object_centric"):
-        if cls not in per_class:
-            continue
-        r = {"classe": CLASSES[cls]}
+        if cls in per_class:
+            groups.append((CLASSES[cls], cls, None))
+            for sx in sens:
+                if any(x[0] == sx for m in mets for x in per_class[cls][m]):
+                    groups.append((f"{CLASSES[cls]} sem {sx} (sensibilidade)", cls, sx))
+    for label, cls, sx in groups:
+        r = {"classe": label}
         for m in mets:
-            v = per_class[cls][m]
+            v = [x for x in per_class[cls][m] if x[0] != sx]
             r[m] = sum(x[1] for x in v) / len(v) if v else None
             r[f"{m}_n"] = len(v)
-        r["sequencias"] = " ".join(sorted({x[0] for m in mets for x in per_class[cls][m]}))
+        r["sequencias"] = " ".join(sorted({x[0] for m in mets for x in per_class[cls][m] if x[0] != sx}))
         r["com_pouca_sobreposicao"] = " ".join(sorted({f"{x[0]}:{cfg['metrics'][m]}" for m in mets
-                                                       for x in per_class[cls][m] if x[2] != "OK"}))
+                                                       for x in per_class[cls][m] if x[2] != "OK" and x[0] != sx}))
         rows.append(r)
     cols = ["classe"] + [c for m in mets for c in (m, f"{m}_n")] + ["sequencias", "com_pouca_sobreposicao"]
     with open(a.out / "medias_por_classe.csv", "w", newline="") as f:
@@ -174,6 +195,13 @@ def main():
         md.append(f"| {r['classe']} | " + " | ".join(
             (f"{100 * r[m]:+.2f}% (n={r[m + '_n']})" if r[m] is not None else "—") for m in mets)
             + f" | {r['sequencias']} |")
+    md += ["", ("Fora das médias, pelos critérios de 07/12 (curva não monotônica ou sem faixa comum) ou por versões misturadas: "
+                + "; ".join(excluded) + ". Qualquer outra exclusão exige revisão declarada.") if excluded
+           else "Nenhuma sequência ficou fora das médias."]
+    for sx, why in sens.items():
+        if any(sx in r["classe"] for r in rows):
+            md += ["", f"Sensibilidade: as linhas \"sem {sx}\" repetem a média sem essa sequência. Causa: {why}. "
+                   "O resultado principal é por sequência; a média com todas é a de referência."]
     warn = [r["com_pouca_sobreposicao"] for r in rows if r["com_pouca_sobreposicao"]]
     if warn:
         md += ["", "Entram na média com AVISO de pouca sobreposição: " + " ".join(warn) + "."]

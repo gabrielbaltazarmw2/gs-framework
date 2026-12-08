@@ -10,6 +10,8 @@ Regras (documento de estado):
   - Taxa em bytes; nada em MB aqui (a conversão fica no analyze.py).
   - codec_params do manifest vai inteiro (JSON) na coluna codec_params; chunk_div, mem_sched
     e sync_shapes (FCGS) também em colunas próprias.
+  - rate_pos_bytes: soma dos streams de posição (POS_FILES, por método); rate_bytes_listed:
+    soma de bitstream/ refeita aqui, conferida contra o rate_bytes do metrics.json.
   - IVSSIM igual a 0,0 conta como ausente: célula vazia (decisão de 26/11).
   - Papel de cada série (testada, referência, excluída) fica em configs/analysis.json,
     não neste CSV.
@@ -27,6 +29,7 @@ FW = Path(__file__).resolve().parent.parent
 FIXED = ["series", "method", "scene", "frame", "point",
          "rate_param_type", "rate_param_value",
          "rate_bytes", "rate_source", "n_rate_files",
+         "rate_pos_bytes", "n_pos_files", "rate_bytes_listed",
          "psnr_rgb_avg", "psnr_yuv_avg"]
 # demais métricas do metrics.json (chaves de evaluate.parse_metrics), achatadas
 SCALARS = ["om_psnr_rgb_avg", "om_psnr_yuv_avg", "ssim_avg",
@@ -38,6 +41,11 @@ PROV = ["method_version", "chunk_div", "mem_sched", "sync_shapes", "codec_params
         "metrics_path"]
 COLUMNS = FIXED + FLAT + PROV
 IVSSIM = {"ivssim_rgb", "ivssim_yuv"}
+# streams de posição por método, pelo nome do arquivo dentro de bitstream/ (T4, 08/12).
+# FCGS 31e59a46: um xyz_gpcc.bin por passo de até 1e6 Gaussianos (FCGS_model.compress, linha 347),
+# com 24 B de cabeçalho (mínimo e máximo, float32) + o bitstream do G-PCC (gpcc_utils.py:182-188).
+# Os geo_q*.b do FCGS são opacidade, escala e rotação (atributos), não posição.
+POS_FILES = {"fcgs": {"xyz_gpcc.bin"}}
 
 
 def results_root():
@@ -96,6 +104,21 @@ def row_for(point, root):
         "metrics_path": str(rel / "eval" / "metrics.json"),
     })
     # coerência: caminho x conteúdo
+    # taxa de posição e soma conferida, a partir dos arquivos de bitstream/ (mesma lista do evaluate.py)
+    bs = point / "bitstream"
+    files = [f for f in bs.rglob("*") if f.is_file()] if bs.is_dir() else []
+    r["rate_bytes_listed"] = sum(f.stat().st_size for f in files) if files else None
+    pos = POS_FILES.get(r["method"])
+    if pos is not None and files:
+        pf = [f for f in files if f.name in pos]
+        r["rate_pos_bytes"], r["n_pos_files"] = sum(f.stat().st_size for f in pf), len(pf)
+        if not pf:
+            notes.append("nenhum stream de posição em bitstream/")
+    else:
+        r["rate_pos_bytes"] = r["n_pos_files"] = None
+    if r["rate_bytes_listed"] is not None and r["rate_bytes"] is not None \
+            and r["rate_bytes_listed"] != r["rate_bytes"]:
+        notes.append(f"bitstream/ soma {r['rate_bytes_listed']} B, metrics.json diz {r['rate_bytes']} B")
     for key, idx in (("scene", 1), ("frame", 2)):
         if r[key] != rel.parts[idx]:
             notes.append(f"{key}={r[key]!r} difere da pasta {rel.parts[idx]!r}")

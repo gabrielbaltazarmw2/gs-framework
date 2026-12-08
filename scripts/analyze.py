@@ -28,7 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bdrate  # noqa: E402
 
 FW = Path(__file__).resolve().parent.parent
-NUM = {"rate_bytes", "n_rate_files", "psnr_rgb_avg", "psnr_yuv_avg", "ssim_avg",
+NUM = {"rate_bytes", "n_rate_files", "rate_pos_bytes", "n_pos_files", "rate_bytes_listed", "psnr_rgb_avg", "psnr_yuv_avg", "ssim_avg",
        "chunk_div", "mem_sched", "metric_threads"}
 
 # paleta categórica (skill dataviz, palette.md: slot 1 azul, slot 2 laranja)
@@ -73,6 +73,31 @@ def load_anchor_csv(path, series):
                          "tools_version": f"anchor_csv {Path(path).name} (versão da métrica não declarada)",
                          "metrics_path": str(path)})
     return rows
+
+
+def merge_pos_csv(rows, path, series="fcgs"):
+    """R_pos de um CSV da T8 (sequencia, lambda, R_total_bytes, R_pos_bytes) nos pontos da série.
+    Confere R_total contra o rate_bytes do results.csv; diferença = erro (nada é misturado)."""
+    pos = {}
+    with open(path, newline="") as f:
+        for r in csv.DictReader(f):
+            pos[(r["sequencia"], r["lambda"])] = (int(r["R_total_bytes"]), int(r["R_pos_bytes"]))
+    n = 0
+    for r in rows:
+        if r["series"] != series:
+            continue
+        k = (r["scene"], str(r["rate_param_value"]))
+        if k not in pos:
+            continue
+        tot, rp = pos[k]
+        if r["rate_bytes"] is None or int(r["rate_bytes"]) != tot:
+            sys.exit(f"{path}: R_total de {k} = {tot} B difere do rate_bytes do results.csv ({r['rate_bytes']})")
+        if r.get("rate_pos_bytes") not in (None, rp):
+            sys.exit(f"{path}: R_pos de {k} = {rp} B difere da medida do collect ({r['rate_pos_bytes']})")
+        r["rate_pos_bytes"], r["rate_bytes_listed"] = rp, tot
+        n += 1
+    print(f"R_pos de {path}: {n} ponto(s) de {series}, R_total conferido em todos", file=sys.stderr)
+    return n
 
 
 def series_role(cfg, s):
@@ -304,10 +329,25 @@ def analyze(rows, cfg, out):
             continue
         common = sorted(keys_t & keys_r) if comp.get("scenes", "common") == "common" else \
             sorted(k for k in keys_t & keys_r if k[0] in comp["scenes"])
+        Cc = C
+        if comp.get("tested_rate") == "sem_posicao":
+            w("**LIMITE CONTRAFACTUAL, não é um codec:** a taxa do testado é R' = R_total − R_pos em cada "
+              "ponto (o stream de posição sai da conta); a referência fica intacta. Mesmo porte e mesmas "
+              "regras de faixa comum.\n")
+            Cc = dict(C)
+            for sc, fr in list(common):
+                pts = C[(t, sc, fr)]
+                if any(p.get("rate_pos_bytes") is None for p in pts):
+                    w(f"- {sc}: sem R_pos em algum ponto; fora do teto")
+                    common.remove((sc, fr))
+                    continue
+                Cc[(t, sc, fr)] = sorted([dict(p, rate_bytes=p["rate_bytes"] - p["rate_pos_bytes"]) for p in pts],
+                                         key=lambda p: p["rate_bytes"])
+            w("")
         ckeys = cfg.get("coherence_keys", {})
         w("**Coerência nas cenas comparadas** (uma configuração por série, D5; uma versão da métrica):\n")
         for s_ in (t, ref):
-            pts_ = [p for sc, fr in common for p in C[(s_, sc, fr)]]
+            pts_ = [p for sc, fr in common for p in Cc[(s_, sc, fr)]]
             checks = {"method_version": lambda p: p.get("method_version"),
                       "tools_version": lambda p: p.get("tools_version"),
                       "rate_source": lambda p: p.get("rate_source")}
@@ -332,7 +372,7 @@ def analyze(rows, cfg, out):
         summary = []
         per_metric = defaultdict(list)
         for sc, fr in common:
-            ref_pts, test_pts = C[(ref, sc, fr)], C[(t, sc, fr)]
+            ref_pts, test_pts = Cc[(ref, sc, fr)], Cc[(t, sc, fr)]
             versions = {r["tools_version"] for r in ref_pts + test_pts}
             res_by = {}
             for met in cfg["metrics"]:
@@ -388,7 +428,9 @@ def analyze(rows, cfg, out):
             st = sorted({rb[m]["status"] for m in mets})
             rng = [f"{fmt_rng(rb[m]['ref_range'], m)} · {fmt_rng(rb[m]['test_range'], m)} · "
                    f"{fmt_rng((rb[m]['lo'], rb[m]['hi']) if rb[m]['lo'] is not None else None, m)} "
-                   f"({rb[m]['n_ref_in'] if rb[m]['n_ref_in'] is not None else '–'}/"
+                   + (f"[largura {rb[m]['hi'] - rb[m]['lo']:.{3 if UNITS.get(m) == 'dB' else 5}f}] "
+                      if rb[m]['lo'] is not None else "")
+                   + f"({rb[m]['n_ref_in'] if rb[m]['n_ref_in'] is not None else '–'}/"
                    f"{rb[m]['n_test_in'] if rb[m]['n_test_in'] is not None else '–'} pts)" for m in mets]
             w(f"| {sc} | " + " | ".join(fmt_pct(rb[m]["bd_template"]) or "—" for m in mets)
               + f" | {', '.join(st)} | " + " | ".join(rng) + " |")
@@ -405,9 +447,12 @@ def analyze(rows, cfg, out):
             w(f"- {cfg['metrics'][met]}: média válida {mv} sobre {len(valid)} cena(s)"
               + (f" (com AVISO de pouca sobreposição: {', '.join(warn)})" if warn else "")
               + f"; como o template daria (sem versões misturadas) {mt} sobre {len(tmpl)} cena(s)"
-              + (f"; fora da média válida: {', '.join(left)}" if left else ""))
+              + (f"; fora da média válida (critérios de 07/12 e versão única da métrica): {', '.join(left)}" if left else
+                 "; nenhuma sequência fora da média"))
         w("")
 
+    rate_split_section(rows, cfg, w)
+    real_vs_ceiling_section(bd_rows, cfg, w)
     (out / "report.md").write_text("\n".join(L) + "\n")
     cols = ["comparison", "tested", "reference", "scene", "frame", "metric", "status",
             "excluded_scene", "bd_template", "bd_scipy", "psnr_lo", "psnr_hi",
@@ -420,6 +465,108 @@ def analyze(rows, cfg, out):
             wr.writerow({k: ("" if r[k] is None else (repr(r[k]) if isinstance(r[k], float) else r[k]))
                          for k in cols})
     return "\n".join(L)
+
+
+# --------------------------------------------------------------------- posição e teto
+def rate_split_section(rows, cfg, w):
+    """R_pos ponto a ponto: igual nos λ de cada sequência? fração R_pos/R_total nos extremos."""
+    pos = [r for r in rows if r.get("rate_pos_bytes") is not None]
+    if not pos:
+        return
+    w("## Taxa de posição (R_pos) e de atributos (R_attr = R_total − R_pos)\n")
+    w("R_pos = soma dos streams de posição do ponto (no FCGS, os xyz_gpcc.bin, um por passo); o cabeçalho de 3 B "
+      "fica em R_attr. Fonte: --pos-csv (CSV da T8, com R_total conferido contra o rate_bytes do results.csv) ou a "
+      "medida do collect.py (soma de bitstream/ conferida com o metrics.json).\n")
+    w("| série | sequência | passos (arquivos de posição) | R_pos (B) | igual nos λ? | R_pos/R_total em 1e-4 | "
+      "R_pos/R_total em 16e-4 | soma conferida |")
+    w("|---|---|---|---|---|---|---|---|")
+    by = defaultdict(list)
+    for r in pos:
+        by[(r["series"], r["scene"])].append(r)
+    for (s, sc), rs in sorted(by.items()):
+        vals = sorted({int(r["rate_pos_bytes"]) for r in rs})
+        nfs = sorted({int(r["n_pos_files"]) for r in rs if r.get("n_pos_files") is not None})
+        frac = {str(r["rate_param_value"]): r["rate_pos_bytes"] / r["rate_bytes"] for r in rs if r["rate_bytes"]}
+        ok = all(r.get("rate_bytes_listed") == r["rate_bytes"] for r in rs)
+        rp = f"{vals[0]}" if len(vals) == 1 else f"{vals[0]} a {vals[-1]}"
+        f1 = f"{100 * frac['1e-4']:.2f}%" if "1e-4" in frac else "—"
+        f16 = f"{100 * frac['16e-4']:.2f}%" if "16e-4" in frac else "—"
+        w(f"| {s} | {sc} | {', '.join(map(str, nfs)) or '—'} | {rp} | {'sim ✓' if len(vals) == 1 else 'NÃO'} | "
+          f"{f1} | {f16} | {'✓' if ok else 'NÃO: ver o collect'} |")
+    w("")
+
+
+def real_vs_ceiling_section(bd_rows, cfg, w):
+    """BD-rate real × teto da geometria, por sequência e por classe; marca a troca de sinal."""
+    pairs = [(c["compare_with"], c["name"]) for c in cfg["comparisons"] if c.get("compare_with")]
+    if not pairs:
+        return
+    classes = {k: v.get("classe") for k, v in json.loads((FW / "configs/scenes.json").read_text()).items()}
+    valid = ("OK", "POUCA_SOBREPOSICAO")
+    for real, ceil in pairs:
+        R = {(r["scene"], r["metric"]): r for r in bd_rows if r["comparison"] == real}
+        T = {(r["scene"], r["metric"]): r for r in bd_rows if r["comparison"] == ceil}
+        if not T:
+            continue
+        mets = list(cfg["metrics"])
+        w(f"## BD-rate real ({real}) × teto da geometria ({ceil})\n")
+        w("Teto = limite contrafactual (FCGS sem o stream de posição contra o V-PCC intacto), não um codec. "
+          "Ele mede só o custo de TAXA da posição. Leitura: teto negativo → o custo de taxa da posição explica "
+          "a perda; teto positivo → o custo de taxa da posição não a explica. A perda por DISTORÇÃO da geometria "
+          "(por exemplo, o teto de qualidade por quantização da caixa visto na corsair, T8) não aparece no teto: "
+          "teto positivo não quer dizer que a geometria não explica a perda. ⇄ = o sinal muda do real para o teto.\n")
+        w("| sequência | classe | " + " | ".join(f"{cfg['metrics'][m]} real → teto" for m in mets)
+          + " | faixa comum RGB-PSNR: largura (pts V-PCC/FCGS) |")
+        w("|---|---|" + "---|" * (len(mets) + 1))
+        acc = defaultdict(lambda: defaultdict(lambda: ([], [])))
+        acc_sc = defaultdict(lambda: defaultdict(list))
+        for sc in sorted({k[0] for k in T}):
+            cells = []
+            for m in mets:
+                a, b = R.get((sc, m)), T.get((sc, m))
+                va = a["bd_template"] if a and a["status"] in valid else None
+                vb = b["bd_template"] if b and b["status"] in valid else None
+                flip = va is not None and vb is not None and (va > 0) != (vb > 0)
+                cells.append(f"{fmt_pct(va) or a and a['status'] or '—'} → {fmt_pct(vb) or b and b['status'] or '—'}"
+                             + (" ⇄" if flip else ""))
+                if va is not None and vb is not None:
+                    acc[classes.get(sc)][m][0].append(va); acc[classes.get(sc)][m][1].append(vb)
+                    acc_sc[classes.get(sc)][m].append(sc)
+            a0 = R.get((sc, mets[0]))
+            wid = (f"{a0['psnr_hi'] - a0['psnr_lo']:.3f} dB ({a0['n_ref_in']}/{a0['n_test_in']})"
+                   if a0 and a0.get("psnr_lo") is not None else "sem faixa comum")
+            w(f"| {sc} | {classes.get(sc) or '—'} | " + " | ".join(cells) + f" | {wid} |")
+        w("")
+        out_ = sorted({f"{k[0]} ({k[1]}: real {R[k]['status'] if k in R else 'ausente'}, teto {T[k]['status']})"
+                       for k in T if not (k in R and R[k]["status"] in valid and T[k]["status"] in valid)})
+        w("**Médias por classe** (média aritmética, como o Summary; só sequências com os dois valores). "
+          + ("Fora da média, pelos critérios de 07/12 (curva não monotônica ou sem faixa comum) ou por versões misturadas: " + "; ".join(out_)
+             + ". Qualquer outra exclusão exige revisão declarada." if out_ else
+             "Nenhuma sequência ficou fora da média.") + "\n")
+        w("| classe | " + " | ".join(f"{cfg['metrics'][m]} real → teto" for m in mets) + " |")
+        w("|---|" + "---|" * len(mets))
+        sens = cfg.get("sensitivity_exclude", {})
+        for sc_x in sens:   # mesma média sem a sequência, como análise de sensibilidade
+            for cl in list(acc):
+                if classes.get(sc_x) == cl and any(sc_x in acc_sc[cl][m] for m in mets):
+                    for m in mets:
+                        keep = [(x, y) for (x, y), s_ in zip(zip(*acc[cl][m]), acc_sc[cl][m]) if s_ != sc_x]
+                        acc[f"{cl} sem {sc_x} (sensibilidade)"][m] = ([x for x, _ in keep], [y for _, y in keep])
+        for cl in sorted(acc, key=str):
+            cells = []
+            for m in mets:
+                ra, rb = acc[cl][m]
+                if ra:
+                    ma, mb = sum(ra) / len(ra), sum(rb) / len(rb)
+                    cells.append(f"{100 * ma:+.2f}% → {100 * mb:+.2f}% (n={len(ra)})" + (" ⇄" if (ma > 0) != (mb > 0) else ""))
+                else:
+                    cells.append("—")
+            w(f"| {cl} | " + " | ".join(cells) + " |")
+        for sc_x, why in sens.items():
+            if any(sc_x == k[0] for k in T):
+                w(f"\nSensibilidade: a linha \"sem {sc_x}\" é a mesma média sem essa sequência. Causa: {why}. "
+                  "O resultado principal é por sequência; a média com todas é a de referência.")
+        w("")
 
 
 # --------------------------------------------------------------------- export template
@@ -457,10 +604,13 @@ def main():
     ap.add_argument("--template-csv", type=Path, help="exporta CSVs para o gsc_csv2excel.py")
     ap.add_argument("--anchor-csv", action="append", default=[], metavar="CSV:SERIE",
                     help="acrescenta uma série lida de um CSV no formato do VPCC-GS.csv")
+    ap.add_argument("--pos-csv", type=Path, help="R_pos por ponto (CSV da T8: sequencia, lambda, R_total_bytes, R_pos_bytes)")
     ap.add_argument("--seq-map", action="append", default=[],
                     help="cena=nome_no_template (a cena não existe no template)")
     a = ap.parse_args()
     rows = load_rows(a.csv)
+    if a.pos_csv:
+        merge_pos_csv(rows, a.pos_csv)
     for spec in a.anchor_csv:
         path, series = spec.rsplit(":", 1)
         rows += load_anchor_csv(path, series)
