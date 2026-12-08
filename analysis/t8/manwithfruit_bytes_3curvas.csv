@@ -1,0 +1,16 @@
+curva,lambda,chunk_div,mem_sched,sync_shapes,R_total_bytes,R_pos_bytes,rgb_psnr,origem
+oficial_div2_ms0_sem_T17_T18,1e-4,2,0,0,885121,146743,20.4007,scratch/t8_div2_pontos/fcgs/manwithfruit_tracked/frame_0081/lmd1e-4
+oficial_div2_ms0_sem_T17_T18,2e-4,2,0,0,762784,146743,28.1302,scratch/t8_div2_pontos/fcgs/manwithfruit_tracked/frame_0081/lmd2e-4
+oficial_div2_ms0_sem_T17_T18,4e-4,2,0,0,658436,146743,24.1291,scratch/t8_div2_pontos/fcgs/manwithfruit_tracked/frame_0081/lmd4e-4
+oficial_div2_ms0_sem_T17_T18,8e-4,2,0,0,563175,146743,30.0269,scratch/t8_div2_pontos/fcgs/manwithfruit_tracked/frame_0081/lmd8e-4
+oficial_div2_ms0_sem_T17_T18,16e-4,2,0,0,513487,146743,34.2456,scratch/t8_div2_pontos/fcgs/manwithfruit_tracked/frame_0081/lmd16e-4
+antes_T18_div4_ms2_sync0,1e-4,4,2,0,885122,146743,23.7062,scratch/t8_oc_pre_t18/manwithfruit_tracked/frame_0081/lmd1e-4
+antes_T18_div4_ms2_sync0,2e-4,4,2,0,762849,146743,28.2429,scratch/t8_oc_pre_t18/manwithfruit_tracked/frame_0081/lmd2e-4
+antes_T18_div4_ms2_sync0,4e-4,4,2,0,658524,146743,24.3075,scratch/t8_oc_pre_t18/manwithfruit_tracked/frame_0081/lmd4e-4
+antes_T18_div4_ms2_sync0,8e-4,4,2,0,563264,146743,30.0269,scratch/t8_oc_pre_t18/manwithfruit_tracked/frame_0081/lmd8e-4
+antes_T18_div4_ms2_sync0,16e-4,4,2,0,513573,146743,34.2456,scratch/t8_oc_pre_t18/manwithfruit_tracked/frame_0081/lmd16e-4
+depois_T18_div4_ms2_sync1,1e-4,4,2,1,885119,146743,55.5093,results/fcgs/manwithfruit_tracked/frame_0081/lmd1e-4
+depois_T18_div4_ms2_sync1,2e-4,4,2,1,762852,146743,53.1365,results/fcgs/manwithfruit_tracked/frame_0081/lmd2e-4
+depois_T18_div4_ms2_sync1,4e-4,4,2,1,658524,146743,50.8058,results/fcgs/manwithfruit_tracked/frame_0081/lmd4e-4
+depois_T18_div4_ms2_sync1,8e-4,4,2,1,563264,146743,48.5085,results/fcgs/manwithfruit_tracked/frame_0081/lmd8e-4
+depois_T18_div4_ms2_sync1,16e-4,4,2,1,513574,146743,46.2340,results/fcgs/manwithfruit_tracked/frame_0081/lmd16e-4
