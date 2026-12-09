@@ -8,7 +8,7 @@ Regras (documento de estado):
     (decisão "Identificação da série nos resultados").
   - Lê só <ponto>/eval/metrics.json; backups em eval_mpeg153/ nunca são lidos.
   - Taxa em bytes; nada em MB aqui (a conversão fica no analyze.py).
-  - codec_params do manifest vai inteiro (JSON) na coluna codec_params; chunk_div, mem_sched
+  - codec_params do manifest vai em JSON na coluna codec_params, SEM hashes (strip_hashes, 09/12); chunk_div, mem_sched
     e sync_shapes (FCGS) também em colunas próprias.
   - rate_pos_bytes: soma dos streams de posição (POS_FILES, por método); rate_bytes_listed:
     soma de bitstream/ refeita aqui, conferida contra o rate_bytes do metrics.json.
@@ -21,7 +21,7 @@ Uso:
   collect.py --results DIR         outra raiz (ex.: dados sintéticos de teste)
   collect.py -o results.csv        saída (padrão: results.csv no diretório atual)
 """
-import argparse, csv, json, math, os, sys
+import argparse, csv, json, math, os, re, sys
 from pathlib import Path
 
 FW = Path(__file__).resolve().parent.parent
@@ -46,6 +46,29 @@ IVSSIM = {"ivssim_rgb", "ivssim_yuv"}
 # com 24 B de cabeçalho (mínimo e máximo, float32) + o bitstream do G-PCC (gpcc_utils.py:182-188).
 # Os geo_q*.b do FCGS são opacidade, escala e rotação (atributos), não posição.
 POS_FILES = {"fcgs": {"xyz_gpcc.bin"}}
+
+
+HASH_KEY = re.compile(r"(^|_)(sha\d*|md5|hash|commit)($|_)", re.I)   # sync_shapes fica
+HEX = re.compile(r"^[0-9a-fA-F]{32,}$")
+
+
+def strip_hashes(x):
+    """codec_params sem hashes (central, 09/12: hashes dos manifests não vão ao repositório público até a
+    pendência de metadados). Sai toda chave com sha/md5/hash/commit no nome e todo valor que seja uma
+    sequência hexadecimal de 32 ou mais dígitos; dicionários que ficarem vazios também saem."""
+    if isinstance(x, dict):
+        out = {}
+        for k, v in x.items():
+            if HASH_KEY.search(str(k)):
+                continue
+            v = strip_hashes(v)
+            if v == {} or (isinstance(v, str) and HEX.match(v)):
+                continue
+            out[k] = v
+        return out
+    if isinstance(x, list):
+        return [strip_hashes(v) for v in x if not (isinstance(v, str) and HEX.match(v))]
+    return x
 
 
 def results_root():
@@ -96,7 +119,8 @@ def row_for(point, root):
         "method_version": man.get("method_version"),
         "chunk_div": cp.get("chunk_div"), "mem_sched": cp.get("mem_sched"),
         "sync_shapes": cp.get("sync_shapes"),
-        "codec_params": json.dumps(cp, sort_keys=True, ensure_ascii=False, separators=(",", ":")) if cp else None,
+        "codec_params": json.dumps(strip_hashes(cp), sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+                        if cp else None,
         "tools_version": m.get("tools_version"),
         "metric_threads": m.get("metric_threads"),
         "metrics_seconds": m.get("metrics_seconds"),

@@ -33,7 +33,9 @@ def point(root, series, method, scene, frame, name, rp, rate, rgb, yuv, *,
         man["codec_params"] = {"chunk_div": chunk_div, "determ": 1, "mem_sched": mem_sched,
                               "sync_shapes": 1}
     elif method == "vpcc":
-        man["codec_params"] = {"condition": "1F-C2 (WG 7 N1646, D4)", "profile": "HM Main 10 (HM-18.0)"}
+        man["codec_params"] = {"condition": "1F-C2 (WG 7 N1646, D4)", "profile": "HM Main 10 (HM-18.0)",
+                               "cfg": {"cfg/gs4/gs-ctc-anchor.cfg": "0" * 64},
+                               "importance": {"commit": "1" * 40, "scores_sha256": "2" * 64, "threads": 2}}
     (d / "manifest.json").write_text(json.dumps(man, indent=2))
     if pos is not None:   # árvore de bitstream como a do FCGS: xyz_gpcc.bin por passo + atributos + cabeçalho
         bs = d / "bitstream" / "lmd"

@@ -61,6 +61,9 @@ check(all(r["ivssim_rgb"] == "" for r in rows), "IVSSIM 0,0 virou célula vazia"
 check("NAO AVALIADO" in c.stderr and "flowerdance" in c.stderr, "ponto sem metrics.json reportado")
 check({r["series"] for r in rows} >= {"fcgs", "fcgs_colab", "fcgs_t12_mpeg153"},
       "série = pasta de primeiro nível (fcgs_colab separada de fcgs)")
+import re as _re
+check(not any(_re.search(r"sha256|md5|[0-9a-f]{40}", r["codec_params"] or "") for r in rows)
+      and any('"sync_shapes":1' in (r["codec_params"] or "") for r in rows), "codec_params sem hashes (sync_shapes mantido)")
 subprocess.run([py, HERE / "analyze.py", work / "results.csv", "--out", work / "out"],
                check=True, capture_output=True)
 bd = {(r["comparison"], r["scene"], r["metric"]): r for r in csv.DictReader(open(work / "out/bd_rate.csv"))}
