@@ -563,10 +563,12 @@ def cmd_aggregate(a):
     keys = select(a.points, a.scenes)
     rounds = [r for r in parse_rounds(a.rounds) if r != 0]   # rodada 0 = aquecimento, descartada
     fw = framework_state()
+    plan = json.loads(Path(a.plan).expanduser().read_text()) if getattr(a, 'plan', None) else {}
     summary = []
     for k in keys:
         recs = []
-        for r in rounds:
+        pk = plan.get(k, {})
+        for r in pk.get('rounds', rounds):
             p = raw_path(r, k)
             if p.exists():
                 recs.append(json.loads(p.read_text()))
@@ -577,6 +579,9 @@ def cmd_aggregate(a):
                or not x['checks']['decoded_equal']]
         if bad:
             problems.append(f'rodadas com erro ou saída diferente: {bad}')
+        builds = sorted({json.loads(Path(x['session']).read_text())['hardware'].get('windows') for x in recs})
+        if len(builds) > 1:
+            problems.append(f'medidas de builds diferentes do Windows: {builds}')
         if problems:
             summary.append((k, None, problems))
             continue
@@ -597,12 +602,14 @@ def cmd_aggregate(a):
                           dispersion_threshold=DISPERSION, instrument='timed() do adapter: parede por perf_counter, '
                           'CPU = delta de RUSAGE_CHILDREN (user + sys, inclui filhos)'),
             hardware=hws[0], hardware_consistent=all(h == hws[0] for h in hws),
+            windows_build=builds[0], plan_note=pk.get('note'),
             notes=json.loads(Path(sorted(sess)[0]).read_text())['hardware']['notes'],
             config=recs[0]['config'],
             n_gaussians_decoded=recs[0]['checks']['n_gaussians_decoded'],
             checks=dict(bitstream_equal_all=True, decoded_equal_all=True),
             metrics=mets,
-            flags=dict(dispersion_high=disp, vram_invalid_rounds=vram_bad, valid_for_time=not vram_bad))
+            flags=dict(dispersion_high=disp, vram_invalid_rounds=vram_bad, valid_for_time=not vram_bad,
+                       marks=pk.get('marks', [])))
         if a.to_results and getattr(a, 'runs_dir', None):
             sys.exit('--to_results não vale com --runs_dir (ponte e medidas à parte ficam em scratch)')
         if a.to_results:
@@ -624,6 +631,8 @@ def cmd_aggregate(a):
         e = out['metrics']['encode.wall_s' if k.startswith('fcgs/') else 'encode_total.wall_s']
         d = out['metrics']['decode.wall_s']
         marks = []
+        if out['flags']['marks']:
+            marks += out['flags']['marks']
         if out['flags']['dispersion_high']:
             marks.append('IQR>10%: ' + ','.join(out['flags']['dispersion_high']))
         if not out['flags']['valid_for_time']:
@@ -662,6 +671,7 @@ def main():
     q.add_argument('--points', default='all')
     q.add_argument('--scenes', default='piloto')
     q.add_argument('--runs_dir')
+    q.add_argument('--plan', help='JSON {ponto: {rounds: [...], marks: [...], note: ...}}: rodadas e marcas por ponto')
     q.add_argument('--min_reps', type=int, default=5)
     q.add_argument('--to_results', action='store_true', help='escreve results/<ponto>/timing.json se não existir')
     a = p.parse_args()

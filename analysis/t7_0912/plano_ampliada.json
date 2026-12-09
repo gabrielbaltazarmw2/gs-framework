@@ -1,0 +1,101 @@
+{
+ "fcgs/cinema_semitracked/frame_0000/lmd1e-4": {
+  "rounds": [
+   1,
+   2,
+   5
+  ],
+  "marks": [
+   "afetado nas rodadas 1 e 2; grupo do build 26300.10248 (repetições das rodadas 1 e 2 + rodada 5), 3 medidas"
+  ],
+  "note": "regra (b) do central, 09/12 08:00"
+ },
+ "fcgs/cinema_semitracked/frame_0000/lmd2e-4": {
+  "rounds": [
+   1,
+   2,
+   5
+  ],
+  "marks": [
+   "afetado nas rodadas 1 e 2; grupo do build 26300.10248 (repetições das rodadas 1 e 2 + rodada 5), 3 medidas"
+  ],
+  "note": "regra (b) do central, 09/12 08:00"
+ },
+ "fcgs/cinema_semitracked/frame_0000/lmd4e-4": {
+  "rounds": [
+   2,
+   3,
+   4
+  ],
+  "marks": [
+   "afetado na rodada 1 (Setup 17:01–17:09); rodadas 2 a 4, build 26300.9974, 3 medidas"
+  ],
+  "note": "regra (b) do central, 09/12 08:00"
+ },
+ "fcgs/cinema_semitracked/frame_0000/lmd8e-4": {
+  "rounds": [
+   2,
+   3,
+   4
+  ],
+  "marks": [
+   "afetado na rodada 1 (Setup 17:01–17:09); rodadas 2 a 4, build 26300.9974, 3 medidas"
+  ],
+  "note": "regra (b) do central, 09/12 08:00"
+ },
+ "fcgs/cinema_semitracked/frame_0000/lmd16e-4": {
+  "rounds": [
+   2,
+   3,
+   4
+  ],
+  "marks": [
+   "afetado na rodada 1 (Setup 17:01–17:09); rodadas 2 a 4, build 26300.9974, 3 medidas"
+  ],
+  "note": "regra (b) do central, 09/12 08:00"
+ },
+ "vpcc/cinema_semitracked/frame_0000/r01": {
+  "rounds": [
+   2,
+   3,
+   4
+  ],
+  "marks": [
+   "afetado na rodada 1 (Setup 17:01–17:09); rodadas 2 a 4, build 26300.9974, 3 medidas"
+  ],
+  "note": "regra (b) do central, 09/12 08:00"
+ },
+ "vpcc/cinema_semitracked/frame_0000/r02": {
+  "rounds": [
+   2,
+   3,
+   4
+  ],
+  "marks": [
+   "afetado na rodada 1 (Setup 17:01–17:09); rodadas 2 a 4, build 26300.9974, 3 medidas"
+  ],
+  "note": "regra (b) do central, 09/12 08:00"
+ },
+ "vpcc/corsair/frame_0000/r01": {
+  "rounds": [
+   1,
+   2,
+   3
+  ],
+  "marks": [
+   "afetado na rodada 4 (Defender/WU 22:41); rodadas 1 a 3, build 26300.9974, 3 medidas"
+  ],
+  "note": "regra (b) do central, 09/12 08:00"
+ },
+ "vpcc/corsair/frame_0000/r05": {
+  "rounds": [
+   1,
+   2,
+   3
+  ],
+  "marks": [
+   "rodada 4 interrompida pelo reinício e medida no build 26300.10248; rodadas 1 a 3, build 26300.9974, 3 medidas"
+  ],
+  "note": "regra (b) do central, aprovada em 09/12 11:05"
+ }
+}
