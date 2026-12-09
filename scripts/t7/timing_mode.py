@@ -382,7 +382,8 @@ def cmd_run(a):
                     print(f'  [{i}/{len(keys)}] {k}: já medido nesta rodada, pulando', flush=True)
                     continue
                 out.rename(out.with_suffix(f'.superseded_{dt.datetime.now():%Y%m%d_%H%M%S}.json'))
-            cmd, env = worker_cmd(k.split('/')[0], ['point', '--key', k, '--round', str(rnd), '--session', str(session)])
+            cmd, env = worker_cmd(k.split('/')[0], ['point', '--key', k, '--round', str(rnd), '--session', str(session),
+                                                    '--runs_dir', str(RUNS)])
             t0 = time.time()
             rc = subprocess.run([str(c) for c in cmd], env=env).returncode
             print(f'  [{i}/{len(keys)}] {k}: exit {rc} ({time.time() - t0:.0f} s com o overhead)', flush=True)
@@ -602,6 +603,8 @@ def cmd_aggregate(a):
             checks=dict(bitstream_equal_all=True, decoded_equal_all=True),
             metrics=mets,
             flags=dict(dispersion_high=disp, vram_invalid_rounds=vram_bad, valid_for_time=not vram_bad))
+        if a.to_results and getattr(a, 'runs_dir', None):
+            sys.exit('--to_results não vale com --runs_dir (ponte e medidas à parte ficam em scratch)')
         if a.to_results:
             dst = point_dir(k) / 'timing.json'
             if dst.exists():
@@ -609,7 +612,7 @@ def cmd_aggregate(a):
                 summary.append((k, None, problems))
                 continue
         else:
-            dst = AGG / k / 'timing.json'
+            dst = (AGG if not getattr(a, 'runs_dir', None) else RUNS.parent / (RUNS.name + '_timing')) / k / 'timing.json'
             dst.parent.mkdir(parents=True, exist_ok=True)
         dst.write_text(json.dumps(out, indent=2, ensure_ascii=False))
         summary.append((k, out, []))
@@ -642,11 +645,13 @@ def main():
     q.add_argument('--rounds', required=True, help="ex.: 0, 0-5, 6")
     q.add_argument('--points', default='all')
     q.add_argument('--scenes', default='piloto')
+    q.add_argument('--runs_dir', help='pasta dos registros brutos (padrão: scratch/t7/runs); ex.: a ponte em pasta própria')
     q.add_argument('--max_load', type=float, default=1.0)
     q.add_argument('--max_wait_min', type=float, default=20)
     q.add_argument('--redo', action='store_true', help='remede ponto já medido na rodada (o antigo fica como .superseded)')
     q.add_argument('--allow_dirty', action='store_true')
     q = sp.add_parser('point')
+    q.add_argument('--runs_dir')
     q.add_argument('--key', required=True)
     q.add_argument('--round', type=int, required=True)
     q.add_argument('--session', required=True)
@@ -656,9 +661,13 @@ def main():
     q.add_argument('--rounds', required=True)
     q.add_argument('--points', default='all')
     q.add_argument('--scenes', default='piloto')
+    q.add_argument('--runs_dir')
     q.add_argument('--min_reps', type=int, default=5)
     q.add_argument('--to_results', action='store_true', help='escreve results/<ponto>/timing.json se não existir')
     a = p.parse_args()
+    global RUNS
+    if getattr(a, 'runs_dir', None):
+        RUNS = Path(a.runs_dir).expanduser().resolve()
     dict(plan=cmd_plan, run=cmd_run, point=cmd_point, aggregate=cmd_aggregate, envcheck=cmd_envcheck)[a.cmd](a)
 
 
