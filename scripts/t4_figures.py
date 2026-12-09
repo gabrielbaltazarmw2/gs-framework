@@ -94,6 +94,8 @@ def rd_figure(path, scene, frame, ref_lbl, test_lbl, ref, test, mver):
     ttl = f"{scene} ({frame})"
     if bd is not None:
         ttl += f" · BD-rate RGB-PSNR {100 * bd:+.2f}%" + ("" if mono else " (curva não monotônica)")
+    elif lo is None:
+        ttl += " · sem faixa comum: BD-rate não calculável"
     ax.set_title(ttl, fontsize=10.5, color=analyze.INK, loc="left")
     ax.grid(True, which="major", color=analyze.GRID, lw=0.8); ax.set_axisbelow(True)
     for s in ("top", "right"):
@@ -199,6 +201,9 @@ def main():
                 + "; ".join(excluded) + ". Qualquer outra exclusão exige revisão declarada.") if excluded
            else "Nenhuma sequência ficou fora das médias."]
     for sx, why in sens.items():
+        if not any(sx in r["classe"] for r in rows) and any(sx in e for e in excluded):
+            md += ["", f"Sensibilidade sem {sx}: não há linha separada, porque {sx} já está fora das médias "
+                   f"(sem faixa comum de qualidade, critério de 07/12). Causa provável: {why}."]
         if any(sx in r["classe"] for r in rows):
             md += ["", f"Sensibilidade: as linhas \"sem {sx}\" repetem a média sem essa sequência. Causa: {why}. "
                    "O resultado principal é por sequência; a média com todas é a de referência."]

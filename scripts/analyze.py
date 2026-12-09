@@ -563,9 +563,12 @@ def real_vs_ceiling_section(bd_rows, cfg, w):
                     cells.append("—")
             w(f"| {cl} | " + " | ".join(cells) + " |")
         for sc_x, why in sens.items():
-            if any(sc_x == k[0] for k in T):
+            if any(str(cl).endswith(f"sem {sc_x} (sensibilidade)") for cl in acc):
                 w(f"\nSensibilidade: a linha \"sem {sc_x}\" é a mesma média sem essa sequência. Causa: {why}. "
                   "O resultado principal é por sequência; a média com todas é a de referência.")
+            elif any(sc_x == k[0] for k in T):
+                w(f"\nSensibilidade sem {sc_x}: não há linha separada, porque {sc_x} já está fora de todas as médias "
+                  f"(sem faixa comum de qualidade, critério de 07/12). Causa provável: {why}.")
         w("")
 
 
